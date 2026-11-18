@@ -1,0 +1,13 @@
+package dev.seomyeongin.pantry;
+
+import org.springframework.boot.SpringApplication;
+import org.springframework.boot.autoconfigure.SpringBootApplication;
+
+@SpringBootApplication
+public class PantryChefApiApplication {
+
+	public static void main(String[] args) {
+		SpringApplication.run(PantryChefApiApplication.class, args);
+	}
+
+}

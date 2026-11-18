@@ -1,0 +1,24 @@
+spring:
+  application:
+    name: pantry-chef-api
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5433/pantry}
+    username: ${DB_USER:pantry}
+    password: ${DB_PASSWORD:pantry}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate   # 스키마는 Flyway만 바꾼다
+  flyway:
+    enabled: true
+
+pantry:
+  ai:
+    ollama-url: ${OLLAMA_URL:http://localhost:11434}
+    default-model: ${AI_DEFAULT_MODEL:gemma4:26b}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health

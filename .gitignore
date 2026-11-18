@@ -1,0 +1,13 @@
+# 비밀값
+.env
+.env.*
+!.env.example
+
+# 영수증 원본 이미지 (개인 정보)
+uploads/
+
+# OS · 에디터
+.DS_Store
+.idea/
+.vscode/
+*.iml

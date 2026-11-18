@@ -1,0 +1,14 @@
+# 개발용 PostgreSQL. 맥미니의 다른 Postgres와 겹치지 않게 5433 포트를 쓴다.
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: pantry
+      POSTGRES_USER: pantry
+      POSTGRES_PASSWORD: pantry
+    ports:
+      - "127.0.0.1:5433:5432"
+    volumes:
+      - pantry-db:/var/lib/postgresql/data
+volumes:
+  pantry-db:
