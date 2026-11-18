@@ -11,3 +11,8 @@ uploads/
 .idea/
 .vscode/
 *.iml
+
+# 에디터 임시 파일
+*.swp
+*.swo
+*~
