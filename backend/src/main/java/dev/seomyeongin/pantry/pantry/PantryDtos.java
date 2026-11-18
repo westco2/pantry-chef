@@ -1,0 +1,36 @@
+package dev.seomyeongin.pantry.pantry;
+
+import dev.seomyeongin.pantry.ingredient.Unit;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Positive;
+import jakarta.validation.constraints.PositiveOrZero;
+import jakarta.validation.constraints.Size;
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.util.List;
+
+public final class PantryDtos {
+    private PantryDtos() {}
+
+    public record AddLotRequest(
+            @NotNull Long ingredientId,
+            @NotNull @Positive BigDecimal qty,
+            @NotNull Unit unit,
+            LocalDate purchasedAt,
+            LocalDate expiresAt) {}
+
+    public record ConsumeRequest(@NotNull @Positive BigDecimal qty, @NotNull Unit unit) {}
+
+    /** qty · unit을 비우면 남은 것 전부를 버린다. */
+    public record DiscardRequest(@Positive BigDecimal qty, Unit unit, @Size(max = 200) String reason) {}
+
+    public record AdjustRequest(@PositiveOrZero BigDecimal qtyRemaining, Unit unit, LocalDate expiresAt) {}
+
+    public record LotResponse(Long id, Long ingredientId, String ingredientName, BigDecimal qtyInitial,
+                              BigDecimal qtyRemaining, Unit unit, LocalDate purchasedAt, LocalDate expiresAt,
+                              Integer daysLeft, PantryLot.Status status, PantryLot.Source source) {}
+
+    /** 재료별로 묶은 냉장고 목록 한 줄. */
+    public record PantryItem(Long ingredientId, String ingredientName, String category, BigDecimal totalQty,
+                             Unit unit, LocalDate nearestExpiresAt, Integer daysLeft, List<LotResponse> lots) {}
+}
