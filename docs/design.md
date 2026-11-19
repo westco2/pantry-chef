@@ -1,6 +1,6 @@
 # Pantry Chef 설계
 
-> 초안 2026-11-18, 2주차 반영 2026-11-19. 만들면서 바뀐 결정은 이 문서와 [결정 기록](#결정-기록)에 함께 남긴다.
+> 초안 2026-11-18, 2단계 반영 2026-11-19. 만들면서 바뀐 결정은 이 문서와 [결정 기록](#결정-기록)에 함께 남긴다.
 
 ## 1. 왜 만드나
 
@@ -118,7 +118,7 @@ ai_model             id PK, name UQ (예: gemma4:26b), display_name,
 household_ai_setting household_id FK, task ENUM(RECEIPT_PARSE, RECIPE_GEN),
                      model_id FK,  PK(household_id, task)
 ai_job               id PK, household_id FK, user_id FK,
-                     type ENUM(RECEIPT_PARSE)          -- 3 · 4주차에 RECOMMEND, LOOKUP 추가
+                     type ENUM(RECEIPT_PARSE)          -- 3 · 4단계에서 RECOMMEND, LOOKUP 추가
                      status ENUM(QUEUED, RUNNING, DONE, FAILED),
                      model_id FK, prompt_version, payload JSONB, result JSONB,
                      error, attempts, latency_ms, output_valid BOOLEAN,
@@ -166,7 +166,7 @@ ai_job               id PK, household_id FK, user_id FK,
 | POST · DELETE  | `/api/receipts/{id}/lines[/{lineId}]` | 품목 추가 · 삭제 (삭제는 직접 추가한 줄만)                             |
 | POST           | `/api/receipts/{id}/confirm`        | 확정 → 묶음 생성, 고친 이름은 별칭으로 저장. 이미 확정이면 409          |
 | POST           | `/api/receipts/{id}/reparse`        | `{modelId}` 다른 모델로 다시 인식                                       |
-| POST           | `/api/receipts/{id}/compare`        | `{modelIds}` 같은 영수증을 여러 모델로 돌려 비교 (4주차)                 |
+| POST           | `/api/receipts/{id}/compare`        | `{modelIds}` 같은 영수증을 여러 모델로 돌려 비교 (4단계)                 |
 
 품목마다 `problems`(확정 전에 고칠 것)를 돌려준다: `NO_INGREDIENT`(사전에 없음), `NO_QTY`, `NO_UNIT`, `UNIT_MISMATCH`, `INVALID_EXPIRY`. 하나라도 남으면 확정은 400 `RECEIPT_HAS_PROBLEMS`.
 
@@ -242,7 +242,7 @@ ai_job               id PK, household_id FK, user_id FK,
 
 ### 첫 측정 (2026-11-19, 참고용)
 
-직접 만든 가짜 영수증 이미지 1장(품목 9줄 + 할인 1줄, 깨끗한 렌더링)으로 한 번씩 돌린 결과다. 실제 휴대폰 사진은 더 어렵고, 표본이 하나라 모델 선택의 근거로 쓰지 않는다. 4주차 비교 기능에서 여러 장 · 여러 번으로 다시 잰다.
+직접 만든 가짜 영수증 이미지 1장(품목 9줄 + 할인 1줄, 깨끗한 렌더링)으로 한 번씩 돌린 결과다. 실제 휴대폰 사진은 더 어렵고, 표본이 하나라 모델 선택의 근거로 쓰지 않는다. 4단계 비교 기능에서 여러 장 · 여러 번으로 다시 잰다.
 
 | 모델 | 처리 시간(로딩 제외) | 형식 | 품목 줄 | 메모 |
 | --- | --- | --- | --- | --- |
@@ -262,10 +262,10 @@ score = 0.6 × 필수 재료 보유율
 
 저장된 레시피 중 점수가 기준 이상인 것이 부족할 때만 AI로 새로 만든다. AI가 만든 레시피의 재료 이름은 별칭으로 재료와 연결하고, 연결되지 않으면 "확인 필요"로 표시한다.
 
-## 7. 순서 (약 3~4주)
+## 7. 단계
 
-1. 가구 · 인증, 재료 사전 · 별칭 · 단위, 냉장고 묶음 CRUD, 테스트
-2. 영수증 업로드 → AI 작업 워커 → 확인 → 확정, 모델 선택
+1. 가구 · 인증, 재료 사전 · 별칭 · 단위, 냉장고 묶음 CRUD, 테스트 — 완료 2026-11-18
+2. 영수증 업로드 → AI 작업 워커 → 확인 → 확정, 모델 선택 — 완료 2026-11-19
 3. 요리 이름으로 검색, 장보기 목록
 4. 추천 점수, 요리하기(소비 차감), 통계, 모델 비교
 
