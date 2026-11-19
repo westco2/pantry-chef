@@ -3,7 +3,8 @@ import { useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 import { api, errorMessage } from '../api/client'
 import { useDefaultRecipeModelLabel } from '../api/queries'
-import type { FromRecipeResponse, LookupResponse, RecipeIngredientLine, RecipeView } from '../api/types'
+import type { FeedbackView, FromRecipeResponse, LookupResponse, Rating, RecipeIngredientLine, RecipeView } from '../api/types'
+import { CookPanel } from '../components/CookPanel'
 import { IngredientPicker } from '../components/IngredientPicker'
 import { ModelSelect } from '../components/ModelSelect'
 import { amount, AVAILABILITY_LABEL, AVAILABILITY_TONE, recipeAmount } from '../lib/format'
@@ -19,6 +20,7 @@ export function RecipePage() {
     placeholderData: (prev) => prev, // 인분을 바꾸는 동안 이전 화면 유지
   })
   const [added, setAdded] = useState<FromRecipeResponse | null>(null)
+  const [cooking, setCooking] = useState(false)
 
   const toShopping = useMutation({
     mutationFn: () => api.post<FromRecipeResponse>(`/api/shopping-items/from-recipe/${id}`, { servings: r?.servings }),
@@ -91,6 +93,16 @@ export function RecipePage() {
         {toShopping.error && <p className="error small">{errorMessage(toShopping.error)}</p>}
       </div>
 
+      {cooking ? (
+        <CookPanel recipeId={r.id} servings={r.servings} onClose={() => setCooking(false)} />
+      ) : (
+        <button type="button" className="wide" onClick={() => setCooking(true)}>
+          이 요리 만들었어요 (냉장고에서 재료 빼기)
+        </button>
+      )}
+
+      <Feedback recipeId={r.id} />
+
       <h2>만드는 법</h2>
       <ol className="steps">
         {r.steps.map((s, i) => (
@@ -157,6 +169,39 @@ function IngredientRow({
         </div>
       )}
     </li>
+  )
+}
+
+/** 좋아요 · 싫어요. 가구에서 한 명이라도 싫어요하면 추천에서 빠진다. */
+function Feedback({ recipeId }: { recipeId: number }) {
+  const queryClient = useQueryClient()
+  const key = ['feedback', recipeId]
+  const fb = useQuery({ queryKey: key, queryFn: () => api.get<FeedbackView>(`/api/recipes/${recipeId}/feedback`) })
+  const rate = useMutation({
+    mutationFn: (rating: Rating | null) => api.put<FeedbackView>(`/api/recipes/${recipeId}/feedback`, { rating }),
+    onSuccess: (v) => {
+      queryClient.setQueryData(key, v)
+      void queryClient.invalidateQueries({ queryKey: ['recommendations'] })
+    },
+  })
+  const mine = fb.data?.mine
+  const others = fb.data?.household.filter((h) => !h.mine) ?? []
+  return (
+    <div className="row feedback">
+      <button type="button" className={mine === 'LIKE' ? 'primary' : ''} aria-pressed={mine === 'LIKE'}
+        onClick={() => rate.mutate(mine === 'LIKE' ? null : 'LIKE')}>
+        좋아요
+      </button>
+      <button type="button" className={mine === 'DISLIKE' ? 'danger' : ''} aria-pressed={mine === 'DISLIKE'}
+        onClick={() => rate.mutate(mine === 'DISLIKE' ? null : 'DISLIKE')}>
+        싫어요
+      </button>
+      {others.map((o) => (
+        <span key={o.displayName} className="muted small">
+          {o.displayName}: {o.rating === 'LIKE' ? '좋아요' : '싫어요'}
+        </span>
+      ))}
+    </div>
   )
 }
 

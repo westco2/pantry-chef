@@ -8,6 +8,8 @@ import { RecipeMakingPage } from './pages/RecipeMakingPage'
 import { RecipePage } from './pages/RecipePage'
 import { RecipesPage } from './pages/RecipesPage'
 import { ShoppingPage } from './pages/ShoppingPage'
+import { StatsPage } from './pages/StatsPage'
+import { SuggestPage } from './pages/SuggestPage'
 import { ReceiptPage } from './pages/ReceiptPage'
 import { ReceiptsPage } from './pages/ReceiptsPage'
 import { SettingsPage } from './pages/SettingsPage'
@@ -25,11 +27,13 @@ export const router = createBrowserRouter([
           { path: '/pantry', element: <PantryPage /> },
           { path: '/recipes', element: <RecipesPage /> },
           { path: '/recipes/making/:jobId', element: <RecipeMakingPage /> },
+          { path: '/recipes/suggest/:jobId', element: <SuggestPage /> },
           { path: '/recipes/:id', element: <RecipePage /> },
           { path: '/shopping', element: <ShoppingPage /> },
           { path: '/receipts', element: <ReceiptsPage /> },
           { path: '/receipts/:id', element: <ReceiptPage /> },
           { path: '/settings', element: <SettingsPage /> },
+          { path: '/stats', element: <StatsPage /> },
         ],
       },
     ],

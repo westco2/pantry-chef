@@ -56,4 +56,19 @@ public final class ReceiptDtos {
      */
     public record ConfirmResponse(Long receiptId, int lotsCreated, int editedLines, int totalLines,
                                   List<String> aliasesLearned, int shoppingChecked) {}
+
+    public record CompareRequest(@jakarta.validation.constraints.NotEmpty
+                                 @jakarta.validation.constraints.Size(max = 5) List<Long> modelIds) {}
+
+    public record CompareStarted(Long modelId, String model, Long jobId) {}
+
+    /** 처음 인식(사용자가 고친 기록)으로 본 정확도: 고치지 않은 줄 / 냉장고에 넣은 줄. */
+    public record Baseline(String model, Long parseMs, int truthLines, int uneditedLines, double accuracy) {}
+
+    /** 모델 하나로 다시 읽은 결과와 채점. 작업이 끝나기 전에는 숫자가 비어 있다. */
+    public record CompareResult(Long jobId, String model, AiJob.Status status, Long latencyMs, Boolean outputValid,
+                                String error, Integer found, Integer ingredientCorrect, Integer qtyCorrect,
+                                Integer fullyCorrect, Double accuracy, Instant createdAt) {}
+
+    public record CompareResponse(Long receiptId, int truthLines, Baseline baseline, List<CompareResult> results) {}
 }

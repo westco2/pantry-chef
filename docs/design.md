@@ -1,6 +1,6 @@
 # Pantry Chef 설계
 
-> 초안 2026-11-18, Phase 2 · 3 반영 2026-11-19. 만들면서 바뀐 결정은 이 문서와 [결정 기록](#결정-기록)에 함께 남긴다.
+> 초안 2026-11-18, Phase 2 · 3 · 4 반영 2026-11-19. 만들면서 바뀐 결정은 이 문서와 [결정 기록](#결정-기록)에 함께 남긴다.
 
 ## 1. 왜 만드나
 
@@ -120,7 +120,7 @@ ai_model             id PK, name UQ (예: gemma4:26b), display_name,
 household_ai_setting household_id FK, task ENUM(RECEIPT_PARSE, RECIPE_GEN),
                      model_id FK,  PK(household_id, task)
 ai_job               id PK, household_id FK, user_id FK,
-                     type ENUM(RECEIPT_PARSE, RECIPE_LOOKUP)   -- Phase 4에서 RECOMMEND 추가
+                     type ENUM(RECEIPT_PARSE, RECIPE_LOOKUP, RECOMMEND, RECEIPT_COMPARE)
                      status ENUM(QUEUED, RUNNING, DONE, FAILED),
                      model_id FK, prompt_version, payload JSONB, result JSONB,
                      error, attempts, latency_ms, output_valid BOOLEAN,
@@ -170,7 +170,7 @@ ai_job               id PK, household_id FK, user_id FK,
 | POST · DELETE  | `/api/receipts/{id}/lines[/{lineId}]` | 품목 추가 · 삭제 (삭제는 직접 추가한 줄만)                             |
 | POST           | `/api/receipts/{id}/confirm`        | 확정 → 묶음 생성, 고친 이름은 별칭으로 저장. 이미 확정이면 409          |
 | POST           | `/api/receipts/{id}/reparse`        | `{modelId}` 다른 모델로 다시 인식                                       |
-| POST           | `/api/receipts/{id}/compare`        | `{modelIds}` 같은 영수증을 여러 모델로 돌려 비교 (Phase 4)               |
+| POST · GET     | `/api/receipts/{id}/compare`        | `{modelIds}` 확정한 영수증을 정답으로 여러 모델이 다시 읽고 채점           |
 
 품목마다 `problems`(확정 전에 고칠 것)를 돌려준다: `NO_INGREDIENT`(사전에 없음), `NO_QTY`, `NO_UNIT`, `UNIT_MISMATCH`, `INVALID_EXPIRY`. 하나라도 남으면 확정은 400 `RECEIPT_HAS_PROBLEMS`.
 
@@ -191,20 +191,21 @@ ai_job               id PK, household_id FK, user_id FK,
 | POST   | `/api/pantry/lots/{id}/consume`          | `{qty, unit}` 사용. 단위 종류가 다르면 400          |
 | POST   | `/api/pantry/lots/{id}/discard`          | `{qty, reason}` 버림                               |
 | PATCH  | `/api/pantry/lots/{id}`                  | 수량 · 유통기한 보정                                |
-| GET    | `/api/pantry/stats?from=&to=`            | 버린 양, 재구매 주기, 영수증 수정 비율               |
+| GET    | `/api/stats?from=&to=`                   | 버린 비율 · 버린 재료, 영수증 고친 비율, 요리 횟수 (기본 최근 30일) |
 
 ### 추천 · 레시피
 
 | 메서드 | 경로                                        | 설명                                                          |
 | ------ | ------------------------------------------- | ------------------------------------------------------------- |
-| POST   | `/api/recommendations`                      | `{maxMissing, filters, modelId?}` 저장된 레시피를 점수순으로, 부족하면 AI 작업 |
+| GET    | `/api/recommendations?maxMissing=&limit=`   | 저장된 레시피를 냉장고 기준 점수순으로, 임박 재료 목록 |
+| POST   | `/api/recommendations/ai`                   | `{modelId?}` AI에게 요리 이름 제안받기 → 202 `{jobId}` (결과의 dishes) |
 | POST   | `/api/recipes/lookup`                       | `{dishName, modelId?, regenerate?}` 저장된 레시피가 있으면 200 `{recipeId}`, 없으면 202 `{jobId}` |
 | GET    | `/api/recipes?q=`                           | 찾아본 요리 (이름마다 최신 하나)                                 |
 | GET    | `/api/recipes/{id}?servings=`               | 재료마다 이 가구 냉장고 기준 있음 · 모자람 · 없음 · 확인 필요       |
 | POST   | `/api/recipes/{id}/ingredients/{rowId}/link` | "확인 필요" 재료를 사전 재료와 연결, 이름은 별칭으로 배움         |
-| POST   | `/api/recipes/{id}/feedback`                | 좋아요 · 싫어요                                                 |
-| GET    | `/api/recipes/{id}/cook-preview?servings=`  | 어떤 묶음에서 얼마를 뺄지 미리 보기                              |
-| POST   | `/api/recipes/{id}/cook`                    | 확정 → cook_log, CONSUME 이벤트 (임박 묶음부터)                   |
+| GET · PUT | `/api/recipes/{id}/feedback`             | `{rating: LIKE · DISLIKE · null}` 내 평가와 가구 구성원 평가       |
+| GET    | `/api/recipes/{id}/cook-preview?servings=&skip=` | 어떤 묶음에서 얼마를 뺄지 미리 보기 (실제 차감과 같은 계산)   |
+| POST   | `/api/recipes/{id}/cook`                    | `{servings, skipRowIds}` → cook_log, CONSUME 이벤트 (임박 묶음부터) |
 
 ### 장보기 · AI · 작업
 
@@ -250,6 +251,16 @@ ai_job               id PK, household_id FK, user_id FK,
 - **중복 방지와 SKIP LOCKED의 역할을 나눠서 테스트했다**: 워커 8개가 작업 40개를 동시에 가져가도 중복 · 누락이 없다. 그런데 `SKIP LOCKED`를 빼도 이 테스트는 통과했다. 중복을 막는 건 "고르기 + 바꾸기"를 한 문장으로 한 덕분이고, `SKIP LOCKED`가 하는 일은 **다른 워커가 잡은 줄을 기다리지 않는 것**이다. 그래서 "앞 작업이 잠겨 있으면 3초 안에 다음 작업을 가져간다" 테스트를 따로 두었다 (`SKIP LOCKED`를 빼면 시간 초과로 실패).
 - **같은 작업이 두 번 돌아도 결과는 한 벌**: 저장 단계에서 품목을 지우고 다시 넣는다. 서버가 ②와 ③ 사이에 꺼져도 다시 돌리면 된다.
 
+### 모델 비교 기능으로 잰 결과 (2026-11-19, 참고용)
+
+같은 가짜 영수증(재료 7줄)을 확정한 뒤 모델 비교로 다시 읽은 결과. 세 모델 모두 7줄을 다 맞혔고 처리 시간만 크게 달랐다. 깨끗한 이미지 한 장이라 정확도 차이를 가리기에는 너무 쉽다. 실제 휴대폰 사진으로 다시 잰다.
+
+| 모델 | 정확도 | 처리 시간(로딩 제외) |
+| --- | --- | --- |
+| gemma4:26b | 7/7 | 14.4초 |
+| gemma4:31b | 7/7 | 63.8초 |
+| qwen3.8:27b | 7/7 | 107.5초 |
+
 ### 첫 측정 (2026-11-19, 참고용)
 
 직접 만든 가짜 영수증 이미지 1장(품목 9줄 + 할인 1줄, 깨끗한 렌더링)으로 한 번씩 돌린 결과다. 실제 휴대폰 사진은 더 어렵고, 표본이 하나라 모델 선택의 근거로 쓰지 않는다. Phase 4 비교 기능에서 여러 장 · 여러 번으로 다시 잰다.
@@ -261,23 +272,38 @@ ai_job               id PK, household_id FK, user_id FK,
 
 두 모델 모두 가게 · 날짜 · 합계를 맞혔고 할인 줄은 넣지 않았다. 처음 돌렸을 때 "두부 300g × 2"와 "당근 1kg"이 단위 불일치로 막혔는데, 모델이 틀린 게 아니라 사전에서 두부 · 당근을 "개"로 세기 때문이었다. 개수로 세는 재료가 무게로 읽히면 산 개수를 쓰도록 규칙을 고쳤다.
 
-### 추천 점수 (초안)
+### 추천 점수
 
 ```
-score = 0.6 × 필수 재료 보유율
-      + 0.3 × (3일 안에 유통기한이 끝나는 재료를 쓰는 비율)
-      − 0.1 × 부족한 재료 수
-제외: 싫어요한 레시피(한 명이라도), 알레르기 재료가 든 레시피
+score = 0.6 × 필수 재료 보유율            ("있음"만 보유. 모자람 · 없음은 부족)
+      + 0.3 × (임박 재료 중 이 요리가 쓰는 비율)   (임박 = 3일 안에 유통기한이 끝남)
+      − 0.1 × 부족한 필수 재료 수
+제외: 가구에서 한 명이라도 싫어요한 레시피, 부족한 재료가 maxMissing(기본 2)보다 많은 레시피,
+      가진 재료를 하나도 쓰지 않는 레시피
 ```
 
-저장된 레시피 중 점수가 기준 이상인 것이 부족할 때만 AI로 새로 만든다. AI가 만든 레시피의 재료 이름은 별칭으로 재료와 연결하고, 연결되지 않으면 "확인 필요"로 표시한다.
+- 점수는 코드(`RecommendScore`, 순수 함수)로 계산해 순서를 설명하고 테스트할 수 있다. 가중치는 실제로 쓰면서 조정한다.
+- **"확인 필요"(사전에 없는 재료)는 점수에서 뺀다.** 처음에는 부족으로 셌는데, 실제로 돌려 보니 김치 · 돼지고기 · 두부가 다 있어도 고춧가루 · 후추 때문에 부족이 4개가 되어 김치찌개가 추천에서 빠졌다. 있는지 모르는 것을 없다고 치지 않고 따로 보여 준다.
+- 저장된 레시피가 모자라면 AI에게 **요리 이름만** 제안받는다(작업 하나, 실측 8초). 고른 요리는 보통의 "요리 이름으로 찾기"로 레시피가 된다. 세 요리의 레시피를 한 번에 만들면 수십 초씩 세 배가 걸리기 때문이다.
+- 알레르기 · 기피 재료(`user_preference`)는 아직 만들지 않았다.
+
+### 요리하기
+
+- 필요한 양을 냉장고 묶음에서 **유통기한이 가까운 것부터** 뺀다(`CookPlanner`, 순수 함수). 미리 보기와 실제 차감이 같은 함수를 써서 보여 준 것과 다르게 빠지지 않는다.
+- 양을 알 수 없는 재료(약간, 고추장 1큰술)와 사전에 없는 재료는 빼지 않고 알려 준다. 넣지 않은 재료는 사용자가 체크를 풀면 빠진다.
+- 두 사람이 동시에 요리하면 묶음 `version` 충돌로 한쪽이 409를 받고, 그쪽의 요리 기록도 함께 취소된다. (테스트: 성공한 횟수 × 200g만 정확히 줄어듦)
+
+### 모델 비교
+
+- **정답은 사용자가 확인하고 확정한 영수증.** 같은 사진을 고른 모델들로 다시 읽어(`RECEIPT_COMPARE` 작업) 줄마다 원문 이름으로 짝을 짓고, 재료와 양(기본 단위로 바꿔서)을 맞혔는지 센다(`CompareScorer`). 영수증과 냉장고는 바꾸지 않는다.
+- 공정하게 비교하려면 처음 읽은 모델도 다시 돌린다. 그사이 배운 별칭이 모든 모델에 똑같이 적용되도록.
 
 ## 7. Phase
 
 - **Phase 1**: 가구 · 인증, 재료 사전 · 별칭 · 단위, 냉장고 묶음 CRUD, 테스트 — 완료 2026-11-18
 - **Phase 2**: 영수증 업로드 → AI 작업 워커 → 확인 → 확정, 모델 선택 — 완료 2026-11-19
 - **Phase 3**: 요리 이름으로 검색, 장보기 목록 — 완료 2026-11-19
-- **Phase 4**: 추천 점수, 요리하기(소비 차감), 통계, 모델 비교
+- **Phase 4**: 추천 점수, 요리하기(소비 차감), 통계, 모델 비교 — 완료 2026-11-19
 
 ## 결정 기록
 
@@ -308,3 +334,8 @@ score = 0.6 × 필수 재료 보유율
 | 2026-11-19 | 계량 단위(큰술)는 부피 재료만 ml로 바꾸고 나머지는 있는지만 | 고추장 1큰술이 몇 g인지 지어내지 않기 위해 |
 | 2026-11-19 | 같은 요리 동시 요청은 advisory lock으로 작업 하나만 | 큰 모델 호출이 수십 초라 중복 호출 비용이 큼. 테이블 잠금 없이 이름 단위로만 줄 세움 |
 | 2026-11-19 | 장보기 목록은 재료 사전에 없는 것도 이름만으로 | "키친타월"처럼 재료가 아닌 것도 사야 함. 사전에 있는 이름이면 재료로 담아 영수증 자동 체크가 되게 |
+| 2026-11-19 | 추천 점수에서 "확인 필요" 재료는 뺌         | 실제로 써 보니 양념(고춧가루 · 후추) 때문에 가장 그럴듯한 요리가 빠짐 |
+| 2026-11-19 | AI 추천은 요리 이름만, 레시피는 고를 때 만듦 | 레시피 세 개를 한 번에 만들면 처리 시간이 세 배. 고르지 않을 레시피에 시간을 쓰지 않음 |
+| 2026-11-19 | 요리하기 미리 보기와 차감은 같은 순수 함수   | 보여 준 계획과 실제 차감이 어긋나지 않게. DB 없이 테스트 |
+| 2026-11-19 | 모델 비교의 정답은 확정한 영수증            | 정답 데이터를 따로 만들 필요 없이 쓰면서 쌓임 |
+| 2026-11-19 | 통계는 JPA 대신 SQL(JdbcClient)            | 집계(FILTER, percentile)는 SQL이 짧고 정확함. 분모가 0이면 0%가 아니라 null("데이터 없음") |

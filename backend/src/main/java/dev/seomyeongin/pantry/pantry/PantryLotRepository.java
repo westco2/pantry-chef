@@ -17,6 +17,15 @@ public interface PantryLotRepository extends JpaRepository<PantryLot, Long> {
             """)
     List<PantryLot> findActiveWithIngredient(Long householdId);
 
+    /** 요리할 때 차감 순서: 유통기한이 가까운 것부터, 기한이 없으면 맨 뒤, 같으면 먼저 산 것. */
+    @Query("""
+            select l from PantryLot l join fetch l.ingredient
+            where l.householdId = :householdId and l.ingredient.id in :ingredientIds
+              and l.status = dev.seomyeongin.pantry.pantry.PantryLot.Status.ACTIVE
+            order by l.expiresAt asc nulls last, l.purchasedAt, l.id
+            """)
+    List<PantryLot> findActiveFifo(Long householdId, java.util.Collection<Long> ingredientIds);
+
     /** [ingredientId, 남은 양 합계(기본 단위)] */
     @Query("""
             select l.ingredient.id, sum(l.qtyRemaining) from PantryLot l

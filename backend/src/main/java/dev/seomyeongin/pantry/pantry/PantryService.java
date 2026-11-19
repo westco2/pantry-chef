@@ -64,6 +64,30 @@ public class PantryService {
         return totals;
     }
 
+    /** 이 재료들의 남은 묶음, 차감 순서대로. 요리하기에서 쓴다. */
+    @Transactional(readOnly = true)
+    public List<PantryLot> activeLotsFifo(Long householdId, java.util.Collection<Long> ingredientIds) {
+        return ingredientIds.isEmpty() ? List.of() : lots.findActiveFifo(householdId, ingredientIds);
+    }
+
+    /** 요리로 쓴 양. 호출한 쪽 트랜잭션에서 묶음 version 충돌을 함께 드러낸다. */
+    @Transactional
+    public void consumeForCook(Long userId, PantryLot lot, BigDecimal amount, Long cookLogId) {
+        lot.consume(amount, clock.instant());
+        events.save(PantryEvent.cooked(lot.getId(), userId, amount, cookLogId, clock.instant()));
+    }
+
+    /** within일 안에 유통기한이 끝나는 재료 → 가장 가까운 남은 날 수 (이미 지난 것 포함). */
+    @Transactional(readOnly = true)
+    public Map<Long, Integer> expiringWithin(Long householdId, int within) {
+        Map<Long, Integer> result = new java.util.HashMap<>();
+        for (PantryLot lot : lots.findActiveWithIngredient(householdId)) {
+            Integer days = daysLeft(lot.getExpiresAt());
+            if (days != null && days <= within) result.merge(lot.getIngredient().getId(), days, Math::min);
+        }
+        return result;
+    }
+
     @Transactional
     public LotResponse addLot(Long userId, Long householdId, AddLotRequest req) {
         Ingredient ingredient = ingredients.get(req.ingredientId());

@@ -81,7 +81,7 @@ public class RecipeService {
         String pattern = "%" + key.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%";
         Map<Long, String> modelNames = models.findAll().stream()
                 .collect(Collectors.toMap(AiModel::getId, AiModel::getName));
-        return recipes.findLatestPerName(pattern).stream()
+        return recipes.findLatestPerName(pattern, 30).stream()
                 .map(r -> new RecipeSummary(r.getId(), r.getName(), r.getServings(), r.getCookTimeMin(),
                         r.getDifficulty(), modelNames.get(r.getModelId()), r.getCreatedAt()))
                 .toList();
@@ -91,6 +91,20 @@ public class RecipeService {
     @Transactional(readOnly = true)
     public RecipeView view(Long householdId, Long recipeId, Integer servings) {
         return toView(find(recipeId), householdId, servings);
+    }
+
+    /**
+     * 추천 후보: 이름마다 최신 레시피를 원래 인분 그대로 냉장고와 비교한다.
+     * 냉장고 합계와 재료 사전은 한 번만 읽는다 (레시피마다 읽지 않게).
+     */
+    @Transactional(readOnly = true)
+    public List<RecipeView> viewLatest(Long householdId, int limit) {
+        List<Recipe> list = recipes.findLatestPerName("%", limit);
+        Map<Long, BigDecimal> totals = pantry.totalsByIngredient(householdId);
+        Map<Long, Ingredient> ings = ingredients.getAll(list.stream().flatMap(r -> r.getIngredients().stream())
+                .map(RecipeIngredient::getIngredientId).filter(Objects::nonNull).collect(Collectors.toSet()));
+        Map<Long, String> modelNames = models.findAll().stream().collect(Collectors.toMap(AiModel::getId, AiModel::getName));
+        return list.stream().map(r -> toView(r, r.getServings(), totals, ings, modelNames.get(r.getModelId()))).toList();
     }
 
     /** "확인 필요" 재료를 사전의 재료와 연결한다. 이름이 사전에 없었다면 별칭으로 배워 다음 레시피부터 바로 연결. */
@@ -112,10 +126,16 @@ public class RecipeService {
         if (servings < 1 || servings > MAX_SERVINGS) {
             throw ApiException.badRequest("INVALID_SERVINGS", "1~" + MAX_SERVINGS + "인분으로 골라 주세요");
         }
-        BigDecimal scale = BigDecimal.valueOf(servings).divide(BigDecimal.valueOf(r.getServings()), 6, RoundingMode.HALF_UP);
         Map<Long, BigDecimal> totals = pantry.totalsByIngredient(householdId);
         Map<Long, Ingredient> ings = ingredients.getAll(r.getIngredients().stream()
                 .map(RecipeIngredient::getIngredientId).filter(Objects::nonNull).collect(Collectors.toSet()));
+        String model = r.getModelId() == null ? null : models.findById(r.getModelId()).map(AiModel::getName).orElse(null);
+        return toView(r, servings, totals, ings, model);
+    }
+
+    private RecipeView toView(Recipe r, int servings, Map<Long, BigDecimal> totals, Map<Long, Ingredient> ings,
+                              String model) {
+        BigDecimal scale = BigDecimal.valueOf(servings).divide(BigDecimal.valueOf(r.getServings()), 6, RoundingMode.HALF_UP);
 
         List<IngredientLine> lines = r.getIngredients().stream().map(ri -> {
             Ingredient ing = ings.get(ri.getIngredientId());
@@ -130,7 +150,6 @@ public class RecipeService {
 
         Summary summary = new Summary(count(lines, Availability.HAVE), count(lines, Availability.SHORT),
                 count(lines, Availability.MISSING), count(lines, Availability.UNKNOWN));
-        String model = r.getModelId() == null ? null : models.findById(r.getModelId()).map(AiModel::getName).orElse(null);
         List<String> steps = json.readValue(r.getSteps(), new TypeReference<List<String>>() {});
         return new RecipeView(r.getId(), r.getName(), servings, r.getServings(), r.getCookTimeMin(), r.getDifficulty(),
                 model, r.getCreatedAt(), lines, steps, summary);

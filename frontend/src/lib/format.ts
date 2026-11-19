@@ -81,3 +81,12 @@ export const AVAILABILITY_TONE: Record<Availability, 'ok' | 'warn' | 'bad' | 'mu
   MISSING: 'bad',
   UNKNOWN: 'muted',
 }
+
+/** 0.667 → "67%". 데이터가 없으면(null) "-" */
+export function percent(r: number | null | undefined): string {
+  return r == null ? '-' : `${Math.round(r * 100)}%`
+}
+
+export function seconds(ms: number | null | undefined): string {
+  return ms == null ? '-' : `${(ms / 1000).toFixed(1)}초`
+}

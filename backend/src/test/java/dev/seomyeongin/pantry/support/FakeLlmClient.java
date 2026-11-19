@@ -59,9 +59,25 @@ public class FakeLlmClient implements LlmClient {
         calls.add(request);
         Object next = script.poll();
         if (next instanceof RuntimeException e) throw e;
-        String content = next != null ? (String) next
-                : request.images().isEmpty() ? defaultRecipe() : defaultReceipt();
+        String content = next != null ? (String) next : defaultFor(request);
         return new LlmResponse(content, 0, PROCESS_MS);
+    }
+
+    /** 요청한 출력 형식(스키마)을 보고 기본 응답을 고른다. */
+    @SuppressWarnings("unchecked")
+    private static String defaultFor(LlmRequest request) {
+        var props = (java.util.Map<String, Object>) request.jsonSchema().get("properties");
+        if (props.containsKey("dishes")) return defaultRecommend();
+        return request.images().isEmpty() ? defaultRecipe() : defaultReceipt();
+    }
+
+    public static String defaultRecommend() {
+        return """
+                {"dishes":[
+                 {"name":"대파계란볶음밥","reason":"곧 시드는 대파를 쓸 수 있어요","uses":["대파","계란","쌀"]},
+                 {"name":" ","reason":"이름이 빈 제안은 버려진다","uses":[]},
+                 {"name":"계란말이","reason":"계란이 많아요","uses":["계란","대파"]}
+                ]}""";
     }
 
     /**

@@ -202,7 +202,7 @@ export interface Job {
   model: string | null
   error: string | null
   latencyMs: number | null
-  result: { recipeId?: number } | null
+  result: { recipeId?: number; dishes?: SuggestedDish[] } | null
 }
 
 export interface ShoppingItem {
@@ -222,4 +222,111 @@ export interface FromRecipeResponse {
   merged: number
   skippedUnknown: string[]
   items: ShoppingItem[]
+}
+
+export interface RecommendItem {
+  recipeId: number
+  name: string
+  cookTimeMin: number | null
+  difficulty: string | null
+  score: number
+  coverage: number
+  missing: number
+  missingNames: string[]
+  expiringUsed: string[]
+  unknownNames: string[]
+  liked: boolean
+}
+
+export interface RecommendResponse {
+  items: RecommendItem[]
+  expiringSoon: { ingredientId: number; name: string; daysLeft: number }[]
+  needMore: boolean
+}
+
+export interface SuggestedDish {
+  name: string
+  reason: string
+  uses: string[]
+}
+
+export type Rating = 'LIKE' | 'DISLIKE'
+
+export interface FeedbackView {
+  mine: Rating | null
+  household: { displayName: string; rating: Rating; mine: boolean }[]
+}
+
+export type CookKind = 'DEDUCT' | 'MANUAL' | 'UNKNOWN' | 'SKIPPED'
+
+export interface CookStep {
+  rowId: number
+  name: string
+  ingredientId: number | null
+  kind: CookKind
+  need: number | null
+  unit: Unit | null
+  shortage: number | null
+  takes: { lotId: number; amount: number; expiresAt: string | null; usesUp: boolean }[]
+}
+
+export interface CookPreview {
+  recipeId: number
+  recipeName: string
+  servings: number
+  steps: CookStep[]
+}
+
+export interface CookResult {
+  cookLogId: number
+  ingredientsDeducted: number
+  lotsUsedUp: number
+  steps: CookStep[]
+}
+
+export interface HouseholdStats {
+  from: string
+  to: string
+  pantry: {
+    lotsAdded: number
+    lotsUsedUp: number
+    lotsDiscarded: number
+    wasteRate: number | null
+    discarded: { name: string; qty: number; unit: Unit; times: number }[]
+  }
+  receipts: { confirmed: number; aiLines: number; editedLines: number; editRate: number | null; userAddedLines: number }
+  cooking: { cooks: number; top: { name: string; times: number }[] }
+}
+
+export interface ModelStats {
+  model: string
+  type: string
+  jobs: number
+  done: number
+  failed: number
+  invalidOutput: number
+  outputValidRate: number | null
+  avgLatencyMs: number | null
+  p50LatencyMs: number | null
+  p90LatencyMs: number | null
+  receiptEditRate: number | null
+}
+
+export interface CompareResponse {
+  receiptId: number
+  truthLines: number
+  baseline: { model: string; parseMs: number | null; truthLines: number; uneditedLines: number; accuracy: number } | null
+  results: {
+    jobId: number
+    model: string
+    status: JobStatus
+    latencyMs: number | null
+    outputValid: boolean | null
+    error: string | null
+    found: number | null
+    ingredientCorrect: number | null
+    qtyCorrect: number | null
+    fullyCorrect: number | null
+    accuracy: number | null
+  }[]
 }

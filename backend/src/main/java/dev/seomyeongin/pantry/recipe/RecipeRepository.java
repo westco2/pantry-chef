@@ -17,7 +17,7 @@ public interface RecipeRepository extends JpaRepository<Recipe, Long> {
                 ORDER BY name_normalized, created_at DESC, id DESC
             ) latest
             ORDER BY created_at DESC
-            LIMIT 30
+            LIMIT :limit
             """, nativeQuery = true)
-    List<Recipe> findLatestPerName(String pattern);
+    List<Recipe> findLatestPerName(String pattern, int limit);
 }

@@ -151,4 +151,6 @@ public class ReceiptLine {
     public LocalDate getExpiresAt() { return expiresAt; }
     public boolean isExcluded() { return excluded; }
     public boolean isUserAdded() { return userAdded; }
+    /** 확정 시 계산한 값. 확정 전에는 null. */
+    public Boolean getEditedFlag() { return edited; }
 }

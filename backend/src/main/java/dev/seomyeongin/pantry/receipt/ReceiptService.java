@@ -212,6 +212,60 @@ public class ReceiptService {
         return new UploadResponse(receipt.getId(), job.getId());
     }
 
+    /**
+     * 모델 비교 시작. 확정된 영수증만 (사용자가 확인한 최종값이 정답). 모델마다 작업 하나.
+     * 공정하게 비교하려면 처음 인식한 모델도 다시 돌린다 (그사이 배운 별칭이 모든 모델에 똑같이 적용되도록).
+     */
+    @Transactional
+    public List<ReceiptDtos.CompareStarted> compare(Long userId, Long householdId, Long receiptId, List<Long> modelIds) {
+        Receipt receipt = find(householdId, receiptId);
+        if (receipt.getStatus() != Receipt.Status.CONFIRMED) {
+            throw ApiException.conflict("RECEIPT_NOT_CONFIRMED", "냉장고에 넣은(확정한) 영수증만 비교할 수 있어요");
+        }
+        return modelIds.stream().distinct().map(id -> {
+            AiModel model = modelResolver.resolve(householdId, AiTask.RECEIPT_PARSE, id);
+            AiJob job = queue.enqueue(householdId, userId, AiJob.Type.RECEIPT_COMPARE, model.getId(),
+                    ReceiptPrompt.VERSION, ReceiptParseHandler.payload(json, receipt.getId()));
+            return new ReceiptDtos.CompareStarted(model.getId(), model.getName(), job.getId());
+        }).toList();
+    }
+
+    @Transactional(readOnly = true)
+    public ReceiptDtos.CompareResponse compareResults(Long householdId, Long receiptId) {
+        Receipt receipt = find(householdId, receiptId);
+        List<ReceiptLine> truthLines = receipt.getLines().stream().filter(l -> !l.isUserAdded() && !l.isExcluded()).toList();
+        List<CompareScorer.Truth> truth = truthLines.stream()
+                .map(l -> new CompareScorer.Truth(l.getRawName(), l.getIngredientId(), l.getQty(), l.getUnit())).toList();
+        Map<Long, Ingredient> ings = ingredients.getAll(truthLines.stream().map(ReceiptLine::getIngredientId)
+                .filter(Objects::nonNull).collect(Collectors.toSet()));
+        Map<Long, String> modelNames = models.findAll().stream().collect(Collectors.toMap(AiModel::getId, AiModel::getName));
+
+        ReceiptDtos.Baseline baseline = null;
+        if (receipt.getStatus() == Receipt.Status.CONFIRMED) {
+            int unedited = (int) truthLines.stream().filter(l -> Boolean.FALSE.equals(l.getEditedFlag())).count();
+            baseline = new ReceiptDtos.Baseline(modelNames.get(receipt.getModelId()), receipt.getParseMs(), truth.size(),
+                    unedited, truth.isEmpty() ? 0 : Math.round(1000.0 * unedited / truth.size()) / 1000.0);
+        }
+        List<ReceiptDtos.CompareResult> results = jobs.findCompareJobs(householdId, receiptId).stream().map(job -> {
+            CompareScorer.Score s = null;
+            if (job.getStatus() == AiJob.Status.DONE && job.getResult() != null) {
+                List<CompareScorer.Guess> guesses = new ArrayList<>();
+                json.readTree(job.getResult()).get("lines").forEach(n -> guesses.add(new CompareScorer.Guess(
+                        n.get("rawName").asString(), n.get("isIngredient").asBoolean(),
+                        n.get("ingredientId").isNull() ? null : n.get("ingredientId").asLong(),
+                        n.get("qty").isNull() ? null : n.get("qty").decimalValue(),
+                        n.get("unit").isNull() ? null : n.get("unit").asString())));
+                s = CompareScorer.score(truth, guesses, ings);
+            }
+            return new ReceiptDtos.CompareResult(job.getId(), modelNames.get(job.getModelId()), job.getStatus(),
+                    job.getLatencyMs(), job.getOutputValid(), job.getError(),
+                    s == null ? null : s.found(), s == null ? null : s.ingredientCorrect(),
+                    s == null ? null : s.qtyCorrect(), s == null ? null : s.fullyCorrect(),
+                    s == null ? null : s.accuracy(), job.getCreatedAt());
+        }).toList();
+        return new ReceiptDtos.CompareResponse(receipt.getId(), truth.size(), baseline, results);
+    }
+
     /** 확정 전에 고쳐야 할 것. 뺀 줄은 보지 않는다. */
     static List<String> problems(ReceiptLine l, Ingredient ing, LocalDate purchasedAt) {
         if (l.isExcluded()) return List.of();

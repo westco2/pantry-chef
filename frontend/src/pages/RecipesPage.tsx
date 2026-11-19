@@ -5,6 +5,7 @@ import { api, errorMessage } from '../api/client'
 import { useDefaultRecipeModelLabel } from '../api/queries'
 import type { LookupResponse, RecipeSummary } from '../api/types'
 import { ModelSelect } from '../components/ModelSelect'
+import { Recommendations } from '../components/Recommendations'
 
 /** 요리 이름으로 찾기. 저장된 레시피가 있으면 바로, 없으면 AI가 만든다. */
 export function RecipesPage() {
@@ -49,6 +50,8 @@ export function RecipesPage() {
           레시피 찾기
         </button>
       </form>
+
+      <Recommendations />
 
       <h2>찾아본 요리</h2>
       {recipes.isPending && <p className="muted">불러오는 중…</p>}

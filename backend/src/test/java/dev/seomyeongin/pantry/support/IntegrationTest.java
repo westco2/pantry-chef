@@ -71,6 +71,11 @@ public abstract class IntegrationTest {
                 .contentType(MediaType.APPLICATION_JSON).content(json));
     }
 
+    protected ResultActions putJson(Login login, String url, String json) throws Exception {
+        return mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put(url)
+                .session(login.session()).with(csrf()).contentType(MediaType.APPLICATION_JSON).content(json));
+    }
+
     protected ResultActions getAs(Login login, String url) throws Exception {
         return mvc.perform(get(url).session(login.session()));
     }
@@ -101,6 +106,20 @@ public abstract class IntegrationTest {
 
     protected long ingredientId(Login login, String name) throws Exception {
         return longAt(getAs(login, "/api/ingredients?q=" + name), "$[0].id");
+    }
+
+    /** 새 재료를 사전에 등록하고 id를 돌려준다. */
+    protected long createIngredient(Login login, String name, String unitType, Integer shelfLifeDays) throws Exception {
+        return idOf(postJson(login, "/api/ingredients", """
+                {"name":"%s","category":"기타","unitType":"%s","defaultShelfLifeDays":%s}"""
+                .formatted(name, unitType, shelfLifeDays)).andExpect(status().isCreated()));
+    }
+
+    protected long addLot(Login login, long ingredientId, String qty, String unit, String expiresAt) throws Exception {
+        String expires = expiresAt == null ? "null" : "\"" + expiresAt + "\"";
+        return idOf(postJson(login, "/api/pantry/lots", """
+                {"ingredientId":%d,"qty":%s,"unit":"%s","expiresAt":%s}""".formatted(ingredientId, qty, unit, expires))
+                .andExpect(status().isCreated()));
     }
 
     protected static long idOf(ResultActions result) throws Exception {

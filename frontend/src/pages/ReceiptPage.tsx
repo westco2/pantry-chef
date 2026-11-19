@@ -4,6 +4,7 @@ import { Link, useParams } from 'react-router'
 import { api, errorMessage } from '../api/client'
 import type { ConfirmResponse, Ingredient, LinePatch, Receipt, ReceiptLine, UploadResponse, Unit } from '../api/types'
 import { UNITS } from '../api/types'
+import { ComparePanel } from '../components/ComparePanel'
 import { IngredientPicker } from '../components/IngredientPicker'
 import { ModelSelect } from '../components/ModelSelect'
 import { amount, PROBLEM_LABEL, qty, STATUS_LABEL, won } from '../lib/format'
@@ -423,6 +424,7 @@ function Confirmed({ receipt, result }: { receipt: Receipt; result: ConfirmRespo
           냉장고 보기
         </Link>
       </section>
+      <ComparePanel receiptId={receipt.id} />
       <ul className="list">
         {included.map((l) => (
           <li key={l.id} className="list-row">

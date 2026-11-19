@@ -25,11 +25,27 @@ import org.springframework.web.bind.annotation.RestController;
 public class RecipeController {
 
     private final RecipeService recipes;
+    private final FeedbackService feedback;
     private final HouseholdService households;
 
-    public RecipeController(RecipeService recipes, HouseholdService households) {
+    public RecipeController(RecipeService recipes, FeedbackService feedback, HouseholdService households) {
         this.recipes = recipes;
+        this.feedback = feedback;
         this.households = households;
+    }
+
+    public record RateRequest(RecipeFeedback.Rating rating) {}
+
+    @GetMapping("/{id}/feedback")
+    FeedbackService.FeedbackView feedback(@AuthenticationPrincipal AppUserPrincipal me, @PathVariable Long id) {
+        return feedback.view(me.id(), household(me), id);
+    }
+
+    /** {"rating":"LIKE" | "DISLIKE" | null} */
+    @org.springframework.web.bind.annotation.PutMapping("/{id}/feedback")
+    FeedbackService.FeedbackView rate(@AuthenticationPrincipal AppUserPrincipal me, @PathVariable Long id,
+                                      @RequestBody RateRequest req) {
+        return feedback.rate(me.id(), household(me), id, req.rating());
     }
 
     /** 저장된 레시피가 있으면 200 {recipeId}, 새로 만들면 202 {jobId}. */

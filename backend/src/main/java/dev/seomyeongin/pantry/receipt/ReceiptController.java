@@ -94,6 +94,19 @@ public class ReceiptController {
         return receipts.reparse(me.id(), household(me), id, req == null ? null : req.modelId());
     }
 
+    /** 확정된 영수증을 여러 모델로 다시 읽어 비교. 202 [{modelId, model, jobId}] */
+    @PostMapping("/{id}/compare")
+    @ResponseStatus(HttpStatus.ACCEPTED)
+    List<ReceiptDtos.CompareStarted> compare(@AuthenticationPrincipal AppUserPrincipal me, @PathVariable Long id,
+                                             @Valid @RequestBody ReceiptDtos.CompareRequest req) {
+        return receipts.compare(me.id(), household(me), id, req.modelIds());
+    }
+
+    @GetMapping("/{id}/compare")
+    ReceiptDtos.CompareResponse compareResults(@AuthenticationPrincipal AppUserPrincipal me, @PathVariable Long id) {
+        return receipts.compareResults(household(me), id);
+    }
+
     private Long household(AppUserPrincipal me) {
         return households.requireHouseholdId(me.id());
     }

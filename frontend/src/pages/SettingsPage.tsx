@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
+import { Link } from 'react-router'
 import { api, errorMessage } from '../api/client'
 import { useAiSettings, useLogout, useMe, useModels } from '../api/queries'
 import type { AiSettings, AiTask, Household } from '../api/types'
@@ -45,6 +46,14 @@ export function SettingsPage() {
           </>
         )}
       </section>
+
+      <Link to="/stats" className="list-row">
+        <span>
+          <b>기록</b>
+          <span className="small block muted">버린 재료, 영수증 고친 비율, AI 모델 성능</span>
+        </span>
+        <span className="muted">›</span>
+      </Link>
 
       <AiSettingsCard />
 

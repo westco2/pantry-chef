@@ -38,6 +38,10 @@ public class PantryEvent {
 
     private String reason;
 
+    /** 요리하면서 쓴 양이면 그 요리 기록. */
+    @Column(name = "cook_log_id")
+    private Long cookLogId;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -50,6 +54,12 @@ public class PantryEvent {
         this.qtyDelta = qtyDelta;
         this.reason = reason;
         this.createdAt = createdAt;
+    }
+
+    public static PantryEvent cooked(Long lotId, Long userId, BigDecimal amount, Long cookLogId, Instant now) {
+        PantryEvent e = new PantryEvent(lotId, userId, Type.CONSUME, amount.negate(), "요리", now);
+        e.cookLogId = cookLogId;
+        return e;
     }
 
     public Type getType() { return type; }

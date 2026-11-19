@@ -13,7 +13,6 @@ import java.util.List;
 import java.util.Map;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionTemplate;
-import tools.jackson.core.JacksonException;
 import tools.jackson.databind.ObjectMapper;
 
 /**
@@ -66,7 +65,7 @@ class ReceiptParseHandler implements AiJobHandler {
 
         LlmResponse res = llm.chat(new LlmRequest(model, ReceiptPrompt.SYSTEM, ReceiptPrompt.USER,
                 List.of(images.read(imagePath)), ReceiptPrompt.SCHEMA));
-        ReceiptPrompt.Parsed parsed = parse(res.content());
+        ReceiptPrompt.Parsed parsed = ReceiptPrompt.parse(json, res.content());
 
         String summary = tx.execute(s -> {
             Receipt r = receipts.findById(receiptId).orElseThrow();
@@ -86,18 +85,6 @@ class ReceiptParseHandler implements AiJobHandler {
     @Override
     public void onFailed(AiJob job, String error) {
         tx.executeWithoutResult(s -> receipts.findById(receiptIdOf(job)).ifPresent(Receipt::markFailed));
-    }
-
-    private ReceiptPrompt.Parsed parse(String content) {
-        try {
-            ReceiptPrompt.Parsed parsed = json.readValue(content, ReceiptPrompt.Parsed.class);
-            if (parsed == null || parsed.items() == null) {
-                throw new InvalidOutputException("items가 없음", null);
-            }
-            return parsed;
-        } catch (JacksonException e) {
-            throw new InvalidOutputException(e.getOriginalMessage(), e);
-        }
     }
 
     private long receiptIdOf(AiJob job) {

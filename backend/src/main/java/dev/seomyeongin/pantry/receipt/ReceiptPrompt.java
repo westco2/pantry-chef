@@ -59,6 +59,19 @@ final class ReceiptPrompt {
         return Map.of("type", List.of(type, "null"));
     }
 
+    /** 모델 출력(JSON) → Parsed. 형식이 틀리면 InvalidOutputException (다시 시도 가능). */
+    static Parsed parse(tools.jackson.databind.ObjectMapper json, String content) {
+        try {
+            Parsed parsed = json.readValue(content, Parsed.class);
+            if (parsed == null || parsed.items() == null) {
+                throw new dev.seomyeongin.pantry.job.AiJobHandler.InvalidOutputException("items가 없음", null);
+            }
+            return parsed;
+        } catch (tools.jackson.core.JacksonException e) {
+            throw new dev.seomyeongin.pantry.job.AiJobHandler.InvalidOutputException(e.getOriginalMessage(), e);
+        }
+    }
+
     /** 모델 출력. 형식만 맞았을 뿐 값은 믿지 않고 {@link ReceiptSuggester}에서 다시 확인한다. */
     record Parsed(String storeName, String purchasedAt, Integer totalAmount, List<Item> items) {}
 
