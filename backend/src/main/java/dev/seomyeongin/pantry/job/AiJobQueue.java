@@ -38,23 +38,44 @@ public class AiJobQueue {
     }
 
     /**
-     * 가장 오래 기다린 작업 하나를 RUNNING으로 바꾸고 id를 돌려준다. 고르기와 바꾸기가 한 문장이라
+     * 가장 먼저 처리할 작업 하나를 RUNNING으로 바꾸고 id를 돌려준다. 고르기와 바꾸기가 한 문장이라
      * 그 사이에 다른 워커가 끼어들 수 없다. 모델 호출은 이 트랜잭션이 끝난 뒤에 한다 (DB 연결을 오래 잡지 않게).
+     *
+     * <p>워커가 여럿일 때의 규칙: 기본 모델 작업끼리는 동시에 돈다 (메모리에 올린 모델 하나를 나눠 씀).
+     * 다른 모델의 작업(예: 모델 비교의 gemma4:31b)은 <b>혼자만</b> 돈다. 같이 돌면 Ollama가 두 번째 모델을 올리면서
+     * 기본 모델을 내려 버린다. 그래서 다른 모델 작업은 아무것도 돌지 않을 때만 가져가고, 그게 도는 동안에는
+     * 아무것도 가져가지 않는다.
+     *
+     * <p>"돌고 있는 게 있는지 보고 → 가져가기"를 워커 둘이 동시에 하면 둘 다 "비어 있다"고 볼 수 있으므로,
+     * 가져가는 순간만 advisory lock으로 줄 세운다 (몇 ms). 처리 자체는 그대로 동시에 한다.
      */
     @Transactional
     public Optional<Long> claimNext() {
+        jdbc.sql("SELECT pg_advisory_xact_lock(hashtext('ai-job-claim'))::text").query(String.class).single();
         return jdbc.sql("""
                         UPDATE ai_job SET status = 'RUNNING', attempts = attempts + 1, started_at = :now
-                        WHERE id = (SELECT id FROM ai_job
-                                    WHERE status = 'QUEUED'
-                                    ORDER BY priority, created_at, id
+                        WHERE id = (SELECT j.id FROM ai_job j
+                                    WHERE j.status = 'QUEUED'
+                                      AND NOT EXISTS (SELECT 1 FROM ai_job r
+                                                      WHERE r.status = 'RUNNING' AND r.model_id <> :shared)
+                                      AND (j.model_id = :shared
+                                           OR NOT EXISTS (SELECT 1 FROM ai_job r WHERE r.status = 'RUNNING'))
+                                    ORDER BY j.priority, j.created_at, j.id
                                     LIMIT 1
                                     FOR UPDATE SKIP LOCKED)
                         RETURNING id
                         """)
                 .param("now", Timestamp.from(clock.instant()))
+                .param("shared", sharedModelId())
                 .query(Long.class)
                 .optional();
+    }
+
+    /** 동시에 돌려도 되는 모델 = 시스템 기본 모델. 없으면 -1 (모든 작업이 혼자 돈다). */
+    private long sharedModelId() {
+        return jdbc.sql("SELECT id FROM ai_model WHERE name = :name")
+                .param("name", props.defaultModel())
+                .query(Long.class).optional().orElse(-1L);
     }
 
     /**

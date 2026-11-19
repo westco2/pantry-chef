@@ -30,7 +30,7 @@ pantry:
     num-ctx: ${AI_NUM_CTX:32768}   # 요청당 컨텍스트(토큰). Ollama 서버의 OLLAMA_CONTEXT_LENGTH와 같게 (다르면 모델을 다시 올림)
     worker:
       enabled: true
-      concurrency: ${AI_WORKER_CONCURRENCY:1}   # 동시에 처리할 작업 수. Ollama OLLAMA_NUM_PARALLEL과 맞춘다
+      concurrency: ${AI_WORKER_CONCURRENCY:2}   # 동시에 처리할 작업 수 (기본 모델만). Ollama OLLAMA_NUM_PARALLEL 이하로
       poll-interval: 1s
   upload-dir: ${UPLOAD_DIR:uploads}   # 영수증 사진. git에 올리지 않는다
 

@@ -32,7 +32,7 @@ public class AiWorkerScheduler {
     private volatile boolean running = true;
 
     public AiWorkerScheduler(AiJobWorker worker, AiJobQueue queue,
-                             @Value("${pantry.ai.worker.concurrency:1}") int concurrency,
+                             @Value("${pantry.ai.worker.concurrency:2}") int concurrency,
                              @Value("${pantry.ai.worker.poll-interval:1s}") Duration pollInterval) {
         this.worker = worker;
         this.queue = queue;

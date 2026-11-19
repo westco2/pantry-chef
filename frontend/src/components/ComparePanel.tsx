@@ -34,7 +34,8 @@ export function ComparePanel({ receiptId }: { receiptId: number }) {
       <div className="stack">
         <p className="muted small">
           이 영수증을 정답으로 삼아 같은 사진을 다른 모델로 다시 읽고, 재료와 양을 몇 줄 맞혔는지 비교해요. 냉장고는 바뀌지 않아요.
-          비교는 뒷작업이라 영수증 읽기 · 레시피 요청이 들어오면 그쪽을 먼저 처리해요.
+          비교는 다른 모델을 쓰기 때문에 혼자서만 돌아요. 기다리는 영수증 · 레시피가 있으면 그쪽을 먼저 처리하지만,
+          비교가 시작된 뒤에 들어온 요청은 비교가 끝날 때까지(모델마다 15초~2분) 기다려요.
         </p>
         <div className="row">
           {vision.map((m) => (

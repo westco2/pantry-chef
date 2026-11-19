@@ -42,7 +42,7 @@ flowchart LR
 ### 1. DB 테이블을 작업 큐로 — `SKIP LOCKED`가 실제로 하는 일
 작업 고르기와 상태 바꾸기를 `UPDATE … WHERE id = (SELECT … FOR UPDATE SKIP LOCKED LIMIT 1) RETURNING id` **한 문장**으로 했습니다([AiJobQueue](backend/src/main/java/dev/seomyeongin/pantry/job/AiJobQueue.java)). 워커 8개가 작업 40개를 동시에 가져가도 중복 · 누락이 없습니다. 그런데 `SKIP LOCKED`를 빼도 이 테스트는 통과했습니다. 중복을 막는 건 "한 문장" 덕분이고, `SKIP LOCKED`의 역할은 **다른 워커가 잡은 줄을 기다리지 않는 것**이었습니다. 그래서 "앞 작업이 잠겨 있으면 3초 안에 다음 작업을 가져간다" 테스트를 따로 만들었고, `SKIP LOCKED`를 빼면 이 테스트가 시간 초과로 실패하는 것까지 확인했습니다([테스트](backend/src/test/java/dev/seomyeongin/pantry/job/AiJobQueueConcurrencyTest.java)).
 
-GPU가 하나라 작업은 한 번에 하나씩 처리합니다. 그래서 **사람이 화면에서 기다리는 작업(영수증 · 레시피)을 모델 비교 같은 뒷작업보다 먼저** 처리하고, 기다리는 동안 "앞에 1건 · 약 28초"처럼 대기 순서와 예상 시간(최근 처리 시간의 중앙값)을 보여 줍니다. 실제 모델로 재 보니 비교 작업 3개 뒤에 올린 영수증이 3분 30초가 아니라 27초 만에 끝났습니다. 기본 모델은 서버가 뜰 때 미리 올려 두어, 쉬었다 쓴 첫 영수증의 로딩 시간이 8.5초에서 수 ms로 줄었습니다.
+GPU가 하나라 작업은 한 번에 하나씩 처리합니다. 그래서 **사람이 화면에서 기다리는 작업(영수증 · 레시피)을 모델 비교 같은 뒷작업보다 먼저** 처리하고, 기다리는 동안 "앞에 1건 · 약 28초"처럼 대기 순서와 예상 시간(최근 처리 시간의 중앙값)을 보여 줍니다. 실제 모델로 재 보니 비교 작업 3개 뒤에 올린 영수증이 3분 30초가 아니라 27초 만에 끝났습니다. 워커는 두 개라 두 사람이 동시에 요청해도 둘 다 바로 시작하고(같은 모델 하나를 나눠 씀), 다른 모델을 쓰는 비교 작업은 혼자만 돌게 해서 기본 모델이 메모리에서 밀려나지 않게 했습니다. 기본 모델은 서버가 뜰 때 미리 올려 두어, 쉬었다 쓴 첫 영수증의 로딩 시간이 8.5초에서 수 ms로 줄었습니다.
 
 ### 2. 두 사람이 동시에 — 어디에 어떤 잠금을
 | 상황 | 방법 | 테스트 결과 |
@@ -87,7 +87,7 @@ GPU가 하나라 작업은 한 번에 하나씩 처리합니다. 그래서 **사
 | 그래프 DB와 RDB에 이중 기록 | PostgreSQL 하나 |
 | 추천을 AI가 전부 판단 | 점수는 코드, AI는 레시피 생성만 |
 | 작업이 서버 메모리에만 있어 재시작 시 유실 | `ai_job` 테이블, 재시작하면 이어서 처리 |
-| 자동 테스트 없음 | 테스트 102개 |
+| 자동 테스트 없음 | 테스트 104개 |
 
 ## 기술 스택
 
@@ -112,13 +112,13 @@ cd backend && ./gradlew bootRun            # API (localhost:8091)
 cd frontend && npm install && npm run dev  # 화면 (localhost:5173, /api는 8091로 넘김)
 ```
 
-설정은 환경 변수로 바꿉니다(`.env.example`): `OLLAMA_URL`, `AI_DEFAULT_MODEL`, `AI_NUM_CTX`(기본 32768), `AI_WORKER_CONCURRENCY`(기본 1), `DB_URL`, `UPLOAD_DIR`.
+설정은 환경 변수로 바꿉니다(`.env.example`): `OLLAMA_URL`, `AI_DEFAULT_MODEL`, `AI_NUM_CTX`(기본 32768), `AI_WORKER_CONCURRENCY`(기본 2), `DB_URL`, `UPLOAD_DIR`.
 같은 Ollama를 다른 앱과 같이 쓴다면 `AI_NUM_CTX`를 Ollama의 `OLLAMA_CONTEXT_LENGTH`와 같게 맞추세요(다르면 번갈아 쓸 때마다 모델을 다시 올립니다). 동시 처리를 늘리려면 Ollama `OLLAMA_NUM_PARALLEL`과 `AI_WORKER_CONCURRENCY`를 함께 올립니다. 영수증 사진은 `UPLOAD_DIR`(기본 `backend/uploads/`)에 저장되고 git에 올리지 않습니다.
 
 ## 테스트
 
 ```sh
-cd backend && ./gradlew test   # 102개. Testcontainers로 PostgreSQL을 띄움 (Docker 필요), Ollama는 필요 없음
+cd backend && ./gradlew test   # 104개. Testcontainers로 PostgreSQL을 띄움 (Docker 필요), Ollama는 필요 없음
 ```
 
 HTTP 요청부터 DB까지 확인하는 통합 테스트와, 단위 계산 · 추천 점수 · 차감 계획 · 채점 같은 순수 함수의 단위 테스트, 동시성 테스트가 있습니다.
