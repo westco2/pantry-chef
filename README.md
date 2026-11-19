@@ -87,7 +87,7 @@ GPU가 하나라 작업은 한 번에 하나씩 처리합니다. 그래서 **사
 | 그래프 DB와 RDB에 이중 기록 | PostgreSQL 하나 |
 | 추천을 AI가 전부 판단 | 점수는 코드, AI는 레시피 생성만 |
 | 작업이 서버 메모리에만 있어 재시작 시 유실 | `ai_job` 테이블, 재시작하면 이어서 처리 |
-| 자동 테스트 없음 | 테스트 101개 |
+| 자동 테스트 없음 | 테스트 102개 |
 
 ## 기술 스택
 
@@ -117,7 +117,7 @@ cd frontend && npm install && npm run dev  # 화면 (localhost:5173, /api는 809
 ## 테스트
 
 ```sh
-cd backend && ./gradlew test   # 101개. Testcontainers로 PostgreSQL을 띄움 (Docker 필요), Ollama는 필요 없음
+cd backend && ./gradlew test   # 102개. Testcontainers로 PostgreSQL을 띄움 (Docker 필요), Ollama는 필요 없음
 ```
 
 HTTP 요청부터 DB까지 확인하는 통합 테스트와, 단위 계산 · 추천 점수 · 차감 계획 · 채점 같은 순수 함수의 단위 테스트, 동시성 테스트가 있습니다.
