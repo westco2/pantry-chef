@@ -4,7 +4,7 @@ package dev.seomyeongin.pantry.ai;
 public enum AiTask {
     /** 영수증 사진 → 품목 · 수량 · 재료 분류. 이미지 입력이 되는 모델만. */
     RECEIPT_PARSE(true),
-    /** 레시피 만들기 (3단계). */
+    /** 레시피 만들기 (Phase 3). */
     RECIPE_GEN(false);
 
     private final boolean needsVision;
