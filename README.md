@@ -112,7 +112,8 @@ cd backend && ./gradlew bootRun            # API (localhost:8091)
 cd frontend && npm install && npm run dev  # 화면 (localhost:5173, /api는 8091로 넘김)
 ```
 
-설정은 환경 변수로 바꿉니다(`.env.example`): `OLLAMA_URL`, `AI_DEFAULT_MODEL`, `DB_URL`, `UPLOAD_DIR`. 영수증 사진은 `UPLOAD_DIR`(기본 `backend/uploads/`)에 저장되고 git에 올리지 않습니다.
+설정은 환경 변수로 바꿉니다(`.env.example`): `OLLAMA_URL`, `AI_DEFAULT_MODEL`, `AI_NUM_CTX`(기본 32768), `AI_WORKER_CONCURRENCY`(기본 1), `DB_URL`, `UPLOAD_DIR`.
+같은 Ollama를 다른 앱과 같이 쓴다면 `AI_NUM_CTX`를 Ollama의 `OLLAMA_CONTEXT_LENGTH`와 같게 맞추세요(다르면 번갈아 쓸 때마다 모델을 다시 올립니다). 동시 처리를 늘리려면 Ollama `OLLAMA_NUM_PARALLEL`과 `AI_WORKER_CONCURRENCY`를 함께 올립니다. 영수증 사진은 `UPLOAD_DIR`(기본 `backend/uploads/`)에 저장되고 git에 올리지 않습니다.
 
 ## 테스트
 

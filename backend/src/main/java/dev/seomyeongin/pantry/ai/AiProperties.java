@@ -13,9 +13,10 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  * @param keepAlive    마지막 호출 뒤 모델을 메모리에 남겨 둘 시간. Ollama 기본(5분)이면 저녁에 띄엄띄엄 쓸 때마다
  *                     모델을 다시 올리느라 첫 요청이 9초쯤 더 걸린다. 대신 그동안 메모리(모델당 약 18GB)를 차지한다.
  * @param warmUp       서버가 뜰 때 기본 모델을 미리 올려 둘지
- * @param numCtx       요청마다 쓰는 컨텍스트 크기(토큰). 0이면 모델 기본값(gemma4는 262,144).
- *                     영수증 · 레시피는 수천 토큰이면 충분한데, 기본값이면 Ollama가 작업 메모리를 크게 예약해
- *                     다른 모델을 내리거나 동시 처리를 막는다.
+ * @param numCtx       요청마다 쓰는 컨텍스트 크기(토큰). 0이면 Ollama 서버 기본값.
+ *                     모델 기본값(gemma4는 262,144)이면 작업 메모리를 크게 예약해 다른 모델을 내린다.
+ *                     같은 Ollama를 쓰는 다른 앱과 값이 다르면 요청마다 모델을 다시 올리므로
+ *                     서버의 OLLAMA_CONTEXT_LENGTH와 맞춘다 (이 맥미니: 32,768).
  */
 @ConfigurationProperties("pantry.ai")
 public record AiProperties(String ollamaUrl, String defaultModel, Duration timeout, int maxAttempts,
@@ -25,7 +26,7 @@ public record AiProperties(String ollamaUrl, String defaultModel, Duration timeo
         if (maxAttempts <= 0) maxAttempts = 2;
         if (keepAlive == null) keepAlive = Duration.ofMinutes(30);
         if (warmUp == null) warmUp = true;
-        if (numCtx == null) numCtx = 8192;
+        if (numCtx == null) numCtx = 32768;
     }
 
     /** Ollama keep_alive 형식 ("1800s"). */
