@@ -16,4 +16,12 @@ public interface PantryLotRepository extends JpaRepository<PantryLot, Long> {
             order by l.expiresAt asc nulls last, l.id
             """)
     List<PantryLot> findActiveWithIngredient(Long householdId);
+
+    /** [ingredientId, 남은 양 합계(기본 단위)] */
+    @Query("""
+            select l.ingredient.id, sum(l.qtyRemaining) from PantryLot l
+            where l.householdId = :householdId and l.status = dev.seomyeongin.pantry.pantry.PantryLot.Status.ACTIVE
+            group by l.ingredient.id
+            """)
+    List<Object[]> sumActiveByIngredient(Long householdId);
 }

@@ -124,6 +124,7 @@ export interface ConfirmResponse {
   editedLines: number
   totalLines: number
   aliasesLearned: string[]
+  shoppingChecked: number
 }
 
 export interface Lot {
@@ -145,4 +146,80 @@ export interface PantryItem {
   nearestExpiresAt: string | null
   daysLeft: number | null
   lots: Lot[]
+}
+
+export type Availability = 'HAVE' | 'SHORT' | 'MISSING' | 'UNKNOWN'
+export type RecipeUnit = Unit | '큰술' | '작은술' | '컵' | '약간'
+
+export interface LookupResponse {
+  recipeId: number | null
+  jobId: number | null
+}
+
+export interface RecipeSummary {
+  id: number
+  name: string
+  servings: number
+  cookTimeMin: number | null
+  difficulty: string | null
+  model: string | null
+  createdAt: string
+}
+
+export interface RecipeIngredientLine {
+  id: number
+  name: string
+  qty: number | null
+  unit: RecipeUnit | null
+  optional: boolean
+  ingredientId: number | null
+  ingredientName: string | null
+  baseUnit: Unit | null
+  status: Availability
+  needQty: number | null
+  haveQty: number | null
+  shortQty: number | null
+}
+
+export interface RecipeView {
+  id: number
+  name: string
+  servings: number
+  baseServings: number
+  cookTimeMin: number | null
+  difficulty: string | null
+  model: string | null
+  createdAt: string
+  ingredients: RecipeIngredientLine[]
+  steps: string[]
+  summary: { have: number; shortage: number; missing: number; unknown: number }
+}
+
+export interface Job {
+  id: number
+  type: 'RECEIPT_PARSE' | 'RECIPE_LOOKUP'
+  status: JobStatus
+  model: string | null
+  error: string | null
+  latencyMs: number | null
+  result: { recipeId?: number } | null
+}
+
+export interface ShoppingItem {
+  id: number
+  name: string
+  ingredientId: number | null
+  qty: number | null
+  unit: Unit | null
+  sourceRecipeId: number | null
+  sourceRecipeName: string | null
+  checked: boolean
+  createdAt: string
+}
+
+export interface FromRecipeResponse {
+  added: number
+  merged: number
+  skippedUnknown: string[]
+  items: ShoppingItem[]
 }

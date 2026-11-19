@@ -40,3 +40,13 @@ export function useLogout() {
     },
   })
 }
+
+/** 레시피 모델 칸의 "기본값"이 실제로 어떤 모델인지. */
+export function useDefaultRecipeModelLabel(): string {
+  const models = useModels()
+  const settings = useAiSettings()
+  const fromHousehold = settings.data?.models.RECIPE_GEN
+  if (fromHousehold) return `가구 설정 · ${fromHousehold.displayName}`
+  const system = models.data?.find((m) => m.isDefault)
+  return system ? `기본 · ${system.displayName}` : '기본 모델'
+}

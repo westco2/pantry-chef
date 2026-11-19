@@ -416,6 +416,9 @@ function Confirmed({ receipt, result }: { receipt: Receipt; result: ConfirmRespo
             AI가 읽은 {result.totalLines}줄 중 {result.editedLines}줄을 고쳤어요.
           </p>
         )}
+        {result && result.shoppingChecked > 0 && (
+          <p className="small">장보기 목록에서 {result.shoppingChecked}개를 산 것으로 체크했어요.</p>
+        )}
         <Link to="/pantry" className="button primary">
           냉장고 보기
         </Link>

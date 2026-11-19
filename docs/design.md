@@ -1,6 +1,6 @@
 # Pantry Chef 설계
 
-> 초안 2026-11-18, Phase 2 반영 2026-11-19. 만들면서 바뀐 결정은 이 문서와 [결정 기록](#결정-기록)에 함께 남긴다.
+> 초안 2026-11-18, Phase 2 · 3 반영 2026-11-19. 만들면서 바뀐 결정은 이 문서와 [결정 기록](#결정-기록)에 함께 남긴다.
 
 ## 1. 왜 만드나
 
@@ -102,15 +102,17 @@ pantry_event         id PK, lot_id FK, user_id FK, type ENUM(ADD, CONSUME, DISCA
 ── 레시피 ─────────────────────────────────────────────
 recipe               id PK, name, name_normalized, servings, cook_time_min, difficulty,
                      steps JSONB, source ENUM(AI, USER), model_id FK NULL, created_at
-recipe_ingredient    recipe_id FK, ingredient_id FK, qty, unit, optional
-                     PK(recipe_id, ingredient_id)
+                     INDEX (name_normalized, created_at DESC)    -- 같은 이름은 최신 레시피
+recipe_ingredient    id PK, recipe_id FK, position, name,        -- name: AI가 쓴 재료 이름
+                     ingredient_id FK NULL,                      -- 사전에 없으면 NULL ("확인 필요")
+                     qty NULL, unit (g · kg · ml · l · 개 · 큰술 · 작은술 · 컵 · 약간), optional
 recipe_feedback      user_id FK, recipe_id FK, rating ENUM(LIKE, DISLIKE), created_at
                      PK(user_id, recipe_id)
 cook_log             id PK, household_id FK, user_id FK, recipe_id FK, servings, cooked_at
 
 ── 장보기 ─────────────────────────────────────────────
-shopping_item        id PK, household_id FK, created_by_user_id FK, ingredient_id FK,
-                     qty, unit, source_recipe_id FK NULL, checked, created_at
+shopping_item        id PK, household_id FK, created_by_user_id FK, name, ingredient_id FK NULL,
+                     qty NULL, unit NULL, source_recipe_id FK NULL, checked, checked_at, version, created_at
 
 ── AI ────────────────────────────────────────────────
 ai_model             id PK, name UQ (예: gemma4:26b), display_name,
@@ -118,7 +120,7 @@ ai_model             id PK, name UQ (예: gemma4:26b), display_name,
 household_ai_setting household_id FK, task ENUM(RECEIPT_PARSE, RECIPE_GEN),
                      model_id FK,  PK(household_id, task)
 ai_job               id PK, household_id FK, user_id FK,
-                     type ENUM(RECEIPT_PARSE)          -- Phase 3 · 4에서 RECOMMEND, LOOKUP 추가
+                     type ENUM(RECEIPT_PARSE, RECIPE_LOOKUP)   -- Phase 4에서 RECOMMEND 추가
                      status ENUM(QUEUED, RUNNING, DONE, FAILED),
                      model_id FK, prompt_version, payload JSONB, result JSONB,
                      error, attempts, latency_ms, output_valid BOOLEAN,
@@ -136,6 +138,8 @@ ai_job               id PK, household_id FK, user_id FK,
 - **영수증 확정**: 빼지 않은 줄마다 묶음을 만든다. 두 사람이 동시에 확정하면 영수증 `version`으로 한쪽만 성공한다 (테스트: 6번 동시 확정 → 200 한 번, 409 다섯 번, 묶음은 한 벌).
 - **별칭 배우기**: AI가 붙인 이름(`ai_name`, 예: "깐마늘")이 사전에 없었고 사용자가 재료(마늘)를 골랐다면, 확정할 때 그 이름을 별칭으로 저장한다. 다음 영수증부터는 바로 연결된다.
 - **AI가 읽은 줄은 지우지 않는다**: 잘못 읽은 줄은 "빼기"(`excluded`)로만. 지우면 인식 정확도를 셀 수 없다. 사용자가 직접 추가한 줄만 지울 수 있다.
+- **레시피와 냉장고 비교**: 재료마다 필요한 양(인분 반영)을 기본 단위로 바꿔 냉장고 합계와 비교한다. 큰술 · 작은술 · 컵은 부피로 세는 재료(간장)만 ml로 바꾸고, 무게로 세는 재료(고추장 1큰술)와 "약간"은 **있는지만** 본다. 밀도를 지어내 g으로 바꾸지 않는다.
+- **장보기 합치기**: 같은 재료의 체크 안 한 줄이 있으면 새 줄 대신 양을 더한다(0.5kg + 200g → 700g). 영수증을 확정하면 산 재료의 줄은 자동으로 체크된다.
 - **취향 합치기**: 추천 시 두 사람의 알레르기 · 기피 재료는 합집합으로 제외, 한 명이라도 싫어요한 레시피는 제외.
 
 ## 5. API
@@ -194,8 +198,10 @@ ai_job               id PK, household_id FK, user_id FK,
 | 메서드 | 경로                                        | 설명                                                          |
 | ------ | ------------------------------------------- | ------------------------------------------------------------- |
 | POST   | `/api/recommendations`                      | `{maxMissing, filters, modelId?}` 저장된 레시피를 점수순으로, 부족하면 AI 작업 |
-| POST   | `/api/recipes/lookup`                       | `{dishName}` → 레시피, 있는 재료 / 사야 할 재료                  |
-| GET    | `/api/recipes/{id}`                         | 현재 냉장고 기준 보유 여부 포함                                  |
+| POST   | `/api/recipes/lookup`                       | `{dishName, modelId?, regenerate?}` 저장된 레시피가 있으면 200 `{recipeId}`, 없으면 202 `{jobId}` |
+| GET    | `/api/recipes?q=`                           | 찾아본 요리 (이름마다 최신 하나)                                 |
+| GET    | `/api/recipes/{id}?servings=`               | 재료마다 이 가구 냉장고 기준 있음 · 모자람 · 없음 · 확인 필요       |
+| POST   | `/api/recipes/{id}/ingredients/{rowId}/link` | "확인 필요" 재료를 사전 재료와 연결, 이름은 별칭으로 배움         |
 | POST   | `/api/recipes/{id}/feedback`                | 좋아요 · 싫어요                                                 |
 | GET    | `/api/recipes/{id}/cook-preview?servings=`  | 어떤 묶음에서 얼마를 뺄지 미리 보기                              |
 | POST   | `/api/recipes/{id}/cook`                    | 확정 → cook_log, CONSUME 이벤트 (임박 묶음부터)                   |
@@ -204,8 +210,10 @@ ai_job               id PK, household_id FK, user_id FK,
 
 | 메서드               | 경로                                          | 설명                                     |
 | -------------------- | --------------------------------------------- | ---------------------------------------- |
-| POST                 | `/api/shopping-items/from-recipe/{recipeId}`  | 부족한 재료를 장보기 목록에, 같은 재료는 합침 |
-| GET · PATCH · DELETE | `/api/shopping-items[/{id}]`                  | 목록, 체크, 삭제                          |
+| POST                 | `/api/shopping-items/from-recipe/{recipeId}`  | `{servings?, includeOptional?}` 모자란 양만큼 담음, 같은 재료는 합침 |
+| GET · POST           | `/api/shopping-items`                         | 목록(살 것 먼저), 직접 추가(재료 또는 이름만) |
+| PATCH · DELETE       | `/api/shopping-items/{id}`                    | 체크 · 양 수정, 삭제                      |
+| DELETE               | `/api/shopping-items/checked`                 | 산 것 지우기                              |
 | GET                  | `/api/ai/models`                              | 쓸 수 있는 모델과 기능(이미지 입력 여부)    |
 | GET · PUT            | `/api/households/me/ai-settings`              | 작업별 기본 모델                           |
 | GET                  | `/api/ai/stats?task=&from=&to=`               | 모델별 처리 시간, 형식 오류율, 수정 비율     |
@@ -220,6 +228,8 @@ ai_job               id PK, household_id FK, user_id FK,
 - **요청 설정**: `"think": false`(생각 과정 끄기), `format`에 JSON 스키마(구조화 출력), 낮은 temperature.
 - **기록**: 작업마다 모델, 프롬프트 버전, 처리 시간, 출력 형식 유효 여부를 남긴다.
 - **Ollama 설정**: `OLLAMA_MAX_LOADED_MODELS=2`로 두 모델을 함께 올려 둔다. 처리 시간 측정에서 첫 로딩은 뺀다.
+- **레시피 만들기**: 모델은 레시피(재료 이름 · 양 · 순서)만 쓰고, 사전 연결과 "있음 / 사야 함" 판단은 코드가 한다. 요리가 아닌 입력("아이폰")은 모델이 `isDish: false`로 답하고, 작업은 다시 시도하지 않고 바로 실패한다. 물 · 얼음은 재료에서 뺀다.
+- **같은 요리 동시 요청**: 두 사람이 같은 요리를 동시에 찾으면 작업을 하나만 만든다. "진행 중인 작업 확인 → 없으면 등록"을 PostgreSQL advisory lock(`pg_advisory_xact_lock`)으로 감싸 그 사이에 다른 요청이 끼어들지 못하게 했다. (테스트: 6명 동시 요청 → 작업 1개. lock을 빼면 세 번 모두 작업 6개)
 - **영수증 인식**: 비전 모델 한 번 호출로 품목 읽기와 "일반 재료 이름 붙이기"(예: "국산 깐마늘 200g" → "깐마늘")까지. 재료 사전 연결, 수량 × 용량 계산, 유통기한은 코드가 한다(`ReceiptSuggester`, DB 없이 단위 테스트). OCR · 정규식 대체 경로는 비전 모델 실패율을 재 보고 필요하면 넣는다.
 
 ### AI 작업 큐
@@ -266,7 +276,7 @@ score = 0.6 × 필수 재료 보유율
 
 - **Phase 1**: 가구 · 인증, 재료 사전 · 별칭 · 단위, 냉장고 묶음 CRUD, 테스트 — 완료 2026-11-18
 - **Phase 2**: 영수증 업로드 → AI 작업 워커 → 확인 → 확정, 모델 선택 — 완료 2026-11-19
-- **Phase 3**: 요리 이름으로 검색, 장보기 목록
+- **Phase 3**: 요리 이름으로 검색, 장보기 목록 — 완료 2026-11-19
 - **Phase 4**: 추천 점수, 요리하기(소비 차감), 통계, 모델 비교
 
 ## 결정 기록
@@ -294,3 +304,7 @@ score = 0.6 × 필수 재료 보유율
 | 2026-11-19 | 사진은 브라우저에서 긴 변 1600px JPEG로 줄여 올림 | 휴대폰 원본은 수 MB. 영수증 글자는 이 크기로 충분하고 업로드가 빨라짐 |
 | 2026-11-19 | 인식 대기는 영수증을 2초마다 다시 조회 (WebSocket 없음) | 기다리는 화면이 하나뿐이고 길어야 2분. 연결 관리 코드가 필요 없음 |
 | 2026-11-19 | 화면에서 l은 L로, 1000ml · 1000g 이상은 L · kg로 | 소문자 l이 숫자 1처럼 보임 ("2l" → "21"?) |
+| 2026-11-19 | 레시피는 가구와 상관없이 함께 씀, 이름이 같으면 최신 것 | 개인 정보가 없는 일반 레시피. 한 번 만든 레시피는 AI 호출 없이 바로(실측 16초 → 0.3초) |
+| 2026-11-19 | 계량 단위(큰술)는 부피 재료만 ml로 바꾸고 나머지는 있는지만 | 고추장 1큰술이 몇 g인지 지어내지 않기 위해 |
+| 2026-11-19 | 같은 요리 동시 요청은 advisory lock으로 작업 하나만 | 큰 모델 호출이 수십 초라 중복 호출 비용이 큼. 테이블 잠금 없이 이름 단위로만 줄 세움 |
+| 2026-11-19 | 장보기 목록은 재료 사전에 없는 것도 이름만으로 | "키친타월"처럼 재료가 아닌 것도 사야 함. 사전에 있는 이름이면 재료로 담아 영수증 자동 체크가 되게 |

@@ -1,4 +1,4 @@
-import type { LineProblem, ReceiptStatus, Unit } from '../api/types'
+import type { Availability, LineProblem, ReceiptStatus, RecipeUnit, Unit } from '../api/types'
 
 export function won(n: number | null | undefined): string {
   return n == null ? '' : n.toLocaleString('ko-KR') + '원'
@@ -59,3 +59,25 @@ export const PROBLEM_LABEL: Record<LineProblem, string> = {
 export const CATEGORIES = ['채소', '과일', '육류', '해산물', '유제품', '가공식품', '곡물', '조미료', '기타']
 
 export const UNIT_TYPE_LABEL = { WEIGHT: '무게 (g)', VOLUME: '부피 (ml)', COUNT: '개수 (개)' } as const
+
+/** 레시피 양: "약간", "1큰술", "300g" */
+export function recipeAmount(n: number | null, unit: RecipeUnit | null): string {
+  if (unit === '약간') return '약간'
+  if (n == null) return ''
+  if (unit === '큰술' || unit === '작은술' || unit === '컵') return `${qty(n)}${unit}`
+  return amount(n, unit)
+}
+
+export const AVAILABILITY_LABEL: Record<Availability, string> = {
+  HAVE: '있음',
+  SHORT: '모자람',
+  MISSING: '없음',
+  UNKNOWN: '확인 필요',
+}
+
+export const AVAILABILITY_TONE: Record<Availability, 'ok' | 'warn' | 'bad' | 'muted'> = {
+  HAVE: 'ok',
+  SHORT: 'warn',
+  MISSING: 'bad',
+  UNKNOWN: 'muted',
+}

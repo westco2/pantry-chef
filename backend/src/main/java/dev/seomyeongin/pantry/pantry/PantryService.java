@@ -54,6 +54,16 @@ public class PantryService {
         }).toList();
     }
 
+    /** 재료별로 지금 남은 양 (기본 단위). 레시피와 비교할 때 쓴다. */
+    @Transactional(readOnly = true)
+    public Map<Long, BigDecimal> totalsByIngredient(Long householdId) {
+        Map<Long, BigDecimal> totals = new java.util.HashMap<>();
+        for (Object[] row : lots.sumActiveByIngredient(householdId)) {
+            totals.put((Long) row[0], (BigDecimal) row[1]);
+        }
+        return totals;
+    }
+
     @Transactional
     public LotResponse addLot(Long userId, Long householdId, AddLotRequest req) {
         Ingredient ingredient = ingredients.get(req.ingredientId());

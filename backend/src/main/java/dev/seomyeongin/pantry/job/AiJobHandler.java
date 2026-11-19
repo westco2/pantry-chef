@@ -16,6 +16,13 @@ public interface AiJobHandler {
     /** @param resultJson 작업 결과 요약 (ai_job.result) */
     record Outcome(String resultJson, long latencyMs) {}
 
+    /** 형식은 맞지만 처리할 수 없는 요청 (예: 요리 이름이 아님). 다시 해도 같으므로 바로 실패. */
+    class JobRejectedException extends RuntimeException {
+        public JobRejectedException(String message) {
+            super(message);
+        }
+    }
+
     /** 모델이 약속한 형식으로 답하지 않음. 다시 시도할 수 있다. */
     class InvalidOutputException extends RuntimeException {
         public InvalidOutputException(String message, Throwable cause) {

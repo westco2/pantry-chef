@@ -13,6 +13,7 @@ import dev.seomyeongin.pantry.job.AiJob;
 import dev.seomyeongin.pantry.job.AiJobQueue;
 import dev.seomyeongin.pantry.job.AiJobRepository;
 import dev.seomyeongin.pantry.pantry.PantryService;
+import dev.seomyeongin.pantry.shopping.ShoppingService;
 import dev.seomyeongin.pantry.receipt.ReceiptDtos.AddLineRequest;
 import dev.seomyeongin.pantry.receipt.ReceiptDtos.ConfirmResponse;
 import dev.seomyeongin.pantry.receipt.ReceiptDtos.LinePatch;
@@ -48,13 +49,15 @@ public class ReceiptService {
     private final AiModelRepository models;
     private final IngredientService ingredients;
     private final PantryService pantry;
+    private final ShoppingService shopping;
     private final TransactionTemplate tx;
     private final ObjectMapper json;
     private final Clock clock;
 
     public ReceiptService(ReceiptRepository receipts, ReceiptImageStore images, AiJobQueue queue,
                           AiJobRepository jobs, ModelResolver modelResolver, AiModelRepository models,
-                          IngredientService ingredients, PantryService pantry, TransactionTemplate tx,
+                          IngredientService ingredients, PantryService pantry, ShoppingService shopping,
+                          TransactionTemplate tx,
                           ObjectMapper json, Clock clock) {
         this.receipts = receipts;
         this.images = images;
@@ -64,6 +67,7 @@ public class ReceiptService {
         this.models = models;
         this.ingredients = ingredients;
         this.pantry = pantry;
+        this.shopping = shopping;
         this.tx = tx;
         this.json = json;
         this.clock = clock;
@@ -187,9 +191,12 @@ public class ReceiptService {
                 learned.add(aiName + " → " + ing.getCanonicalName());
             }
         }
+        // 장보기 목록에서 산 재료는 체크
+        int shoppingChecked = shopping.checkBought(householdId, lines.stream().filter(l -> !l.isExcluded())
+                .map(ReceiptLine::getIngredientId).collect(Collectors.toSet()));
         receipt.confirm(clock.instant());
         receipts.flush(); // version 충돌을 여기서 드러낸다
-        return new ConfirmResponse(receipt.getId(), lots, edited, lines.size(), learned);
+        return new ConfirmResponse(receipt.getId(), lots, edited, lines.size(), learned, shoppingChecked);
     }
 
     /** 다른 모델(또는 같은 모델)로 다시 인식. 고친 내용은 사라진다. */

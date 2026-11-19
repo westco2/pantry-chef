@@ -20,7 +20,7 @@ import org.hibernate.type.SqlTypes;
 @Table(name = "ai_job")
 public class AiJob {
 
-    public enum Type { RECEIPT_PARSE }
+    public enum Type { RECEIPT_PARSE, RECIPE_LOOKUP }
 
     public enum Status { QUEUED, RUNNING, DONE, FAILED }
 

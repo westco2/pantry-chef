@@ -153,3 +153,24 @@ details.excluded summary { cursor: pointer; color: var(--muted); padding: 8px 0;
   .line-fields { grid-template-columns: 1fr 80px; }
   .line-fields label:last-child { grid-column: 1 / -1; }
 }
+
+/* 요리 · 장보기 */
+.block { display: block; }
+.ok-text { color: var(--accent); }
+.between { justify-content: space-between; }
+.between h2 { margin: 1.25rem 0 0.5rem; }
+.list-row.static { cursor: default; }
+.summary-row { display: flex; flex-direction: column; gap: 10px; }
+.stepper { display: flex; align-items: center; gap: 12px; }
+.stepper button { width: 44px; padding: 0; font-size: 1.25rem; }
+.stepper span { min-width: 4.5em; text-align: center; font-weight: 700; }
+.ingredient-row { display: flex; flex-direction: column; gap: 6px; }
+.steps { margin: 0; padding-left: 1.4em; display: flex; flex-direction: column; gap: 10px; }
+.steps li { padding-left: 4px; }
+.add-row { flex-wrap: nowrap; margin-bottom: 12px; }
+.add-row button { flex-shrink: 0; }
+.shop { padding: 4px 4px 4px 14px; }
+.check { flex-direction: row; align-items: center; gap: 12px; color: var(--text); font-size: 1rem; flex: 1; min-height: 44px; cursor: pointer; }
+.check input { width: 22px; height: 22px; min-height: 0; accent-color: var(--accent); flex-shrink: 0; }
+.shop.done b { text-decoration: line-through; color: var(--muted); }
+.tab { max-width: 120px; font-size: 0.95rem; }

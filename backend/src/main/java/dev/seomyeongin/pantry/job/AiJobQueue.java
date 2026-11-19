@@ -55,6 +55,28 @@ public class AiJobQueue {
                 .optional();
     }
 
+    /**
+     * 같은 요청이 이미 큐에 있거나 처리 중이면 그 작업 id. 호출한 쪽 트랜잭션에서
+     * {@link #lockKey}로 먼저 잠가야 "확인 후 등록" 사이에 다른 요청이 끼어들지 않는다.
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public Optional<Long> findInFlight(AiJob.Type type, String payloadField, String value) {
+        return jdbc.sql("""
+                        SELECT id FROM ai_job
+                        WHERE type = :type AND status IN ('QUEUED', 'RUNNING') AND payload ->> :field = :value
+                        ORDER BY id LIMIT 1
+                        """)
+                .param("type", type.name()).param("field", payloadField).param("value", value)
+                .query(Long.class)
+                .optional();
+    }
+
+    /** 트랜잭션이 끝날 때까지 같은 키를 가진 다른 요청을 기다리게 한다 (PostgreSQL advisory lock). */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void lockKey(String key) {
+        jdbc.sql("SELECT pg_advisory_xact_lock(hashtext(:key))::text").param("key", key).query(String.class).single();
+    }
+
     @Transactional(readOnly = true)
     public AiJob get(Long id) {
         return jobs.findById(id).orElseThrow();

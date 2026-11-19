@@ -41,6 +41,8 @@ public class AiJobWorker {
         try {
             Outcome outcome = handler.handle(job);
             queue.complete(job.getId(), outcome.resultJson(), outcome.latencyMs());
+        } catch (AiJobHandler.JobRejectedException e) {
+            fail(job, handler, e.getMessage(), true, false);
         } catch (InvalidOutputException e) {
             fail(job, handler, "모델 출력 형식 오류: " + e.getMessage(), false, true);
         } catch (LlmException e) {

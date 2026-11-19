@@ -2,6 +2,8 @@ import { NavLink, Outlet } from 'react-router'
 
 const TABS = [
   { to: '/pantry', label: '냉장고' },
+  { to: '/recipes', label: '요리' },
+  { to: '/shopping', label: '장보기' },
   { to: '/receipts', label: '영수증' },
   { to: '/settings', label: '설정' },
 ]

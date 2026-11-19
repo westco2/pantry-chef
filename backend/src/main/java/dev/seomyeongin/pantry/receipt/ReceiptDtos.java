@@ -52,7 +52,8 @@ public final class ReceiptDtos {
     /**
      * @param editedLines    AI 제안과 다르게 확정한 줄 수 (수정 비율 측정)
      * @param aliasesLearned 이번에 재료 사전에 새로 붙은 별칭
+     * @param shoppingChecked 장보기 목록에서 산 것으로 체크한 줄 수
      */
     public record ConfirmResponse(Long receiptId, int lotsCreated, int editedLines, int totalLines,
-                                  List<String> aliasesLearned) {}
+                                  List<String> aliasesLearned, int shoppingChecked) {}
 }

@@ -59,8 +59,28 @@ public class FakeLlmClient implements LlmClient {
         calls.add(request);
         Object next = script.poll();
         if (next instanceof RuntimeException e) throw e;
-        String content = next != null ? (String) next : defaultReceipt();
+        String content = next != null ? (String) next
+                : request.images().isEmpty() ? defaultRecipe() : defaultReceipt();
         return new LlmResponse(content, 0, PROCESS_MS);
+    }
+
+    /**
+     * 김치찌개 2인분. 사전에 바로 연결되는 재료, 사전에 없는 재료(고춧가루, 소금), 계량 단위(큰술, 모),
+     * 없어도 되는 재료(양파), 넣지 않아야 할 물이 섞여 있다.
+     */
+    public static String defaultRecipe() {
+        return """
+                {"isDish":true,"name":"김치찌개","servings":2,"cookTimeMin":30,"difficulty":"쉬움","ingredients":[
+                 {"name":"김치","qty":300,"unit":"g","optional":false},
+                 {"name":"돼지고기","qty":200,"unit":"g","optional":false},
+                 {"name":"두부","qty":1,"unit":"모","optional":false},
+                 {"name":"대파","qty":0.5,"unit":"개","optional":false},
+                 {"name":"고춧가루","qty":1,"unit":"큰술","optional":false},
+                 {"name":"간장","qty":1,"unit":"큰술","optional":false},
+                 {"name":"양파","qty":0.5,"unit":"개","optional":true},
+                 {"name":"소금","qty":null,"unit":"약간","optional":false},
+                 {"name":"물","qty":500,"unit":"ml","optional":false}
+                ],"steps":["김치와 돼지고기를 볶는다","물을 붓고 끓인다","두부와 대파를 넣고 한소끔 더 끓인다"]}""";
     }
 
     /** 어제 산 영수증. 사전에 바로 연결되는 것(대파, 우유, 달걀→계란)과 안 되는 것(삼겹살, 깐마늘)이 섞여 있다. */
