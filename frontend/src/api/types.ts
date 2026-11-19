@@ -203,6 +203,10 @@ export interface Job {
   error: string | null
   latencyMs: number | null
   result: { recipeId?: number; dishes?: SuggestedDish[] } | null
+  /** 이 작업보다 먼저 처리될 작업 수 (기다리는 동안만) */
+  ahead: number | null
+  estimatedWaitMs: number | null
+  estimatedRunMs: number | null
 }
 
 export interface ShoppingItem {

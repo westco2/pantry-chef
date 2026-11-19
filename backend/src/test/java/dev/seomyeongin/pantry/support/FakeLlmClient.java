@@ -23,6 +23,7 @@ public class FakeLlmClient implements LlmClient {
 
     private final Deque<Object> script = new ConcurrentLinkedDeque<>();
     private final List<LlmRequest> calls = Collections.synchronizedList(new ArrayList<>());
+    private final List<String> warmedUp = Collections.synchronizedList(new ArrayList<>());
     private volatile boolean retiredInstalled = true;
 
     public void willReturn(String content) {
@@ -40,6 +41,16 @@ public class FakeLlmClient implements LlmClient {
     public void reset() {
         script.clear();
         calls.clear();
+    }
+
+    public List<String> warmedUp() {
+        return List.copyOf(warmedUp);
+    }
+
+    @Override
+    public long warmUp(String model) {
+        warmedUp.add(model);
+        return 0;
     }
 
     public List<LlmRequest> calls() {

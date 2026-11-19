@@ -3,6 +3,8 @@ package dev.seomyeongin.pantry.job;
 import dev.seomyeongin.pantry.ai.AiProperties;
 import java.sql.Timestamp;
 import java.time.Clock;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.Optional;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
@@ -45,7 +47,7 @@ public class AiJobQueue {
                         UPDATE ai_job SET status = 'RUNNING', attempts = attempts + 1, started_at = :now
                         WHERE id = (SELECT id FROM ai_job
                                     WHERE status = 'QUEUED'
-                                    ORDER BY created_at, id
+                                    ORDER BY priority, created_at, id
                                     LIMIT 1
                                     FOR UPDATE SKIP LOCKED)
                         RETURNING id
@@ -53,6 +55,59 @@ public class AiJobQueue {
                 .param("now", Timestamp.from(clock.instant()))
                 .query(Long.class)
                 .optional();
+    }
+
+    /**
+     * @param ahead           이 작업보다 먼저 처리될 작업 수 (처리 중인 것 포함). 처리 중이거나 끝났으면 0
+     * @param estimatedWaitMs 시작까지 예상 시간
+     * @param estimatedRunMs  이 작업 자체의 예상 처리 시간
+     */
+    public record Position(int ahead, long estimatedWaitMs, long estimatedRunMs) {}
+
+    /** 기록이 없을 때 쓰는 작업 한 건의 예상 시간. */
+    static final long DEFAULT_ESTIMATE_MS = 30_000;
+    private static final int RECENT_FOR_ESTIMATE = 20;
+
+    /**
+     * 큐에서의 위치와 예상 시간. 예상은 모델 · 작업 종류별 최근 처리 시간의 중앙값.
+     * 다른 가구의 작업도 같은 큐를 쓰므로 개수만 센다 (내용은 보이지 않는다).
+     */
+    @Transactional(readOnly = true)
+    public Position position(AiJob job) {
+        Map<String, Long> estimates = new HashMap<>();
+        jdbc.sql("""
+                        SELECT model_id, type, percentile_disc(0.5) WITHIN GROUP (ORDER BY latency_ms) AS p50
+                        FROM (SELECT model_id, type, latency_ms,
+                                     row_number() OVER (PARTITION BY model_id, type ORDER BY finished_at DESC) AS rn
+                              FROM ai_job WHERE status = 'DONE' AND latency_ms IS NOT NULL) recent
+                        WHERE rn <= :recent
+                        GROUP BY model_id, type
+                        """)
+                .param("recent", RECENT_FOR_ESTIMATE)
+                .query(rs -> { estimates.put(rs.getLong("model_id") + ":" + rs.getString("type"), rs.getLong("p50")); });
+        long own = estimates.getOrDefault(job.getModelId() + ":" + job.getType(), DEFAULT_ESTIMATE_MS);
+        if (job.getStatus() != AiJob.Status.QUEUED) return new Position(0, 0, own);
+
+        long[] wait = {0};
+        int[] ahead = {0};
+        long now = clock.millis();
+        jdbc.sql("""
+                        SELECT model_id, type, status, started_at FROM ai_job
+                        WHERE status = 'RUNNING'
+                           OR (status = 'QUEUED' AND (priority, created_at, id) < (:priority, :createdAt, :id))
+                        """)
+                .param("priority", job.getPriority())
+                .param("createdAt", Timestamp.from(job.getCreatedAt()))
+                .param("id", job.getId())
+                .query(rs -> {
+                    ahead[0]++;
+                    long est = estimates.getOrDefault(rs.getLong("model_id") + ":" + rs.getString("type"),
+                            DEFAULT_ESTIMATE_MS);
+                    Timestamp started = rs.getTimestamp("started_at");
+                    wait[0] += "RUNNING".equals(rs.getString("status")) && started != null
+                            ? Math.max(0, est - (now - started.getTime())) : est;
+                });
+        return new Position(ahead[0], wait[0], own);
     }
 
     /**

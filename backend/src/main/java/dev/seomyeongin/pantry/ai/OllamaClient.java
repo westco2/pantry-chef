@@ -21,9 +21,16 @@ import org.springframework.web.client.RestClientResponseException;
 @Component
 public class OllamaClient implements LlmClient {
 
+    /** Ollama 기본값. 모델 비교에만 쓰는 모델은 이만큼만 남겨 둔다. */
+    static final String SHORT_KEEP_ALIVE = "5m";
+
     private final RestClient http;
+    private final String keepAlive;
+    private final String defaultModel;
 
     public OllamaClient(AiProperties props) {
+        this.keepAlive = props.keepAliveParam();
+        this.defaultModel = props.defaultModel();
         JdkClientHttpRequestFactory factory = new JdkClientHttpRequestFactory(
                 HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build());
         factory.setReadTimeout(props.timeout());
@@ -64,6 +71,7 @@ public class OllamaClient implements LlmClient {
         body.put("think", false);
         body.put("format", req.jsonSchema());
         body.put("options", Map.of("temperature", 0));
+        body.put("keep_alive", keepAliveFor(req.model()));
 
         ChatResponse res = call(() -> http.post().uri("/api/chat").body(body).retrieve().body(ChatResponse.class));
         if (res == null || res.message() == null || res.message().content() == null) {
@@ -72,6 +80,23 @@ public class OllamaClient implements LlmClient {
         long loadMs = nanosToMs(res.load_duration());
         long totalMs = nanosToMs(res.total_duration());
         return new LlmResponse(res.message().content(), loadMs, Math.max(0, totalMs - loadMs));
+    }
+
+    /**
+     * 오래 남겨 두는 건 기본 모델만. 처음에는 모든 모델에 30분을 줬는데, 모델 비교로 gemma4:31b를 부르자
+     * Ollama가 기본 모델을 내리고 31b(22GB)를 30분 동안 붙잡고 있었다.
+     */
+    String keepAliveFor(String model) {
+        return model.equals(defaultModel) ? keepAlive : SHORT_KEEP_ALIVE;
+    }
+
+    /** 프롬프트 없이 /api/generate를 부르면 Ollama는 모델만 올리고 끝낸다. */
+    @Override
+    public long warmUp(String model) {
+        long start = System.nanoTime();
+        call(() -> http.post().uri("/api/generate").body(Map.of("model", model, "keep_alive", keepAliveFor(model)))
+                .retrieve().toBodilessEntity());
+        return (System.nanoTime() - start) / 1_000_000;
     }
 
     private static <T> T call(java.util.function.Supplier<T> request) {

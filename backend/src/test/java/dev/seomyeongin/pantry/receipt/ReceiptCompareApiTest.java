@@ -22,6 +22,7 @@ class ReceiptCompareApiTest extends IntegrationTest {
 
     @Autowired AiJobWorker worker;
     @Autowired FakeLlmClient llm;
+    @Autowired org.springframework.jdbc.core.simple.JdbcClient jdbc;
 
     private Login me;
     private String receiptJson;
@@ -72,6 +73,18 @@ class ReceiptCompareApiTest extends IntegrationTest {
         // 비교는 영수증과 냉장고를 바꾸지 않는다
         getAs(me, "/api/receipts/" + receiptId).andExpect(jsonPath("$.status").value("CONFIRMED"));
         getAs(me, "/api/pantry").andExpect(jsonPath("$.length()").value(3));
+    }
+
+    @Test
+    void 원본_사진이_없으면_비교를_시작하지_않고_이유를_알려준다() throws Exception {
+        long receiptId = confirmedReceipt();
+        String path = jdbc.sql("SELECT image_path FROM receipt WHERE id = :id").param("id", receiptId)
+                .query(String.class).single();
+        java.nio.file.Files.delete(java.nio.file.Path.of("build/test-uploads").resolve(path));
+        postJson(me, "/api/receipts/" + receiptId + "/compare", """
+                {"modelIds":[%d]}""".formatted(modelId(FakeLlmClient.VISION_A)))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("RECEIPT_IMAGE_MISSING"));
     }
 
     @Test

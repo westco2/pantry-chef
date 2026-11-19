@@ -203,6 +203,7 @@ public class ReceiptService {
     @Transactional
     public ReceiptDtos.UploadResponse reparse(Long userId, Long householdId, Long receiptId, Long modelId) {
         Receipt receipt = find(householdId, receiptId);
+        requireImage(receipt);
         AiModel model = modelResolver.resolve(householdId, AiTask.RECEIPT_PARSE, modelId);
         receipt.resetForReparse(model.getId());
         AiJob job = queue.enqueue(householdId, userId, AiJob.Type.RECEIPT_PARSE, model.getId(),
@@ -222,6 +223,7 @@ public class ReceiptService {
         if (receipt.getStatus() != Receipt.Status.CONFIRMED) {
             throw ApiException.conflict("RECEIPT_NOT_CONFIRMED", "냉장고에 넣은(확정한) 영수증만 비교할 수 있어요");
         }
+        requireImage(receipt);
         return modelIds.stream().distinct().map(id -> {
             AiModel model = modelResolver.resolve(householdId, AiTask.RECEIPT_PARSE, id);
             AiJob job = queue.enqueue(householdId, userId, AiJob.Type.RECEIPT_COMPARE, model.getId(),
@@ -307,6 +309,12 @@ public class ReceiptService {
         return new ReceiptResponse(r.getId(), r.getStatus(), r.getStoreName(), r.getPurchasedAt(),
                 r.getTotalAmount(), model, r.getParseMs(), r.getLastJobId(), job == null ? null : job.getStatus(),
                 job == null ? null : job.getError(), r.getCreatedAt(), r.getConfirmedAt(), canConfirm, lineResponses);
+    }
+
+    private void requireImage(Receipt receipt) {
+        if (!images.exists(receipt.getImagePath())) {
+            throw ApiException.conflict("RECEIPT_IMAGE_MISSING", ReceiptImageStore.MISSING_MESSAGE);
+        }
     }
 
     private Receipt find(Long householdId, Long receiptId) {

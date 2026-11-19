@@ -20,7 +20,23 @@ import org.hibernate.type.SqlTypes;
 @Table(name = "ai_job")
 public class AiJob {
 
-    public enum Type { RECEIPT_PARSE, RECIPE_LOOKUP, RECOMMEND, RECEIPT_COMPARE }
+    /**
+     * 작업 종류와 우선순위(작을수록 먼저). 사람이 화면에서 기다리는 작업이 먼저,
+     * 모델 비교처럼 몇 분씩 걸리는 뒷작업은 나중.
+     */
+    public enum Type {
+        RECEIPT_PARSE(0), RECIPE_LOOKUP(0), RECOMMEND(1), RECEIPT_COMPARE(9);
+
+        private final short priority;
+
+        Type(int priority) {
+            this.priority = (short) priority;
+        }
+
+        public short priority() {
+            return priority;
+        }
+    }
 
     public enum Status { QUEUED, RUNNING, DONE, FAILED }
 
@@ -41,6 +57,9 @@ public class AiJob {
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)
     private Status status;
+
+    @Column(nullable = false, updatable = false)
+    private short priority;
 
     @Column(name = "model_id", nullable = false, updatable = false)
     private Long modelId;
@@ -82,6 +101,7 @@ public class AiJob {
         this.householdId = householdId;
         this.userId = userId;
         this.type = type;
+        this.priority = type.priority();
         this.status = Status.QUEUED;
         this.modelId = modelId;
         this.promptVersion = promptVersion;
@@ -116,6 +136,7 @@ public class AiJob {
     public Long getHouseholdId() { return householdId; }
     public Long getUserId() { return userId; }
     public Type getType() { return type; }
+    public short getPriority() { return priority; }
     public Status getStatus() { return status; }
     public Long getModelId() { return modelId; }
     public String getPromptVersion() { return promptVersion; }

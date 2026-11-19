@@ -1,6 +1,7 @@
 package dev.seomyeongin.pantry.receipt;
 
 import dev.seomyeongin.pantry.common.ApiException;
+import dev.seomyeongin.pantry.job.AiJobHandler;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
@@ -36,12 +37,21 @@ public class ReceiptImageStore {
         return relative;
     }
 
+    /** 원본 사진. 지워졌거나 저장 폴더를 옮겼으면 다시 해도 소용없으므로 바로 실패시킨다. */
     public byte[] read(String relativePath) {
         try {
             return Files.readAllBytes(resolve(relativePath));
+        } catch (java.nio.file.NoSuchFileException e) {
+            throw new AiJobHandler.JobRejectedException(MISSING_MESSAGE);
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
+    }
+
+    static final String MISSING_MESSAGE = "원본 사진을 찾을 수 없어 다시 읽을 수 없어요";
+
+    public boolean exists(String relativePath) {
+        return Files.isRegularFile(resolve(relativePath));
     }
 
     public void deleteQuietly(String relativePath) {

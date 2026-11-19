@@ -1,11 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { Link, useParams } from 'react-router'
 import { api, errorMessage } from '../api/client'
-import type { ConfirmResponse, Ingredient, LinePatch, Receipt, ReceiptLine, UploadResponse, Unit } from '../api/types'
+import type { ConfirmResponse, Ingredient, Job, LinePatch, Receipt, ReceiptLine, UploadResponse, Unit } from '../api/types'
 import { UNITS } from '../api/types'
 import { ComparePanel } from '../components/ComparePanel'
 import { IngredientPicker } from '../components/IngredientPicker'
+import { JobProgress } from '../components/JobProgress'
 import { ModelSelect } from '../components/ModelSelect'
 import { amount, PROBLEM_LABEL, qty, STATUS_LABEL, won } from '../lib/format'
 import { useDefaultReceiptModelLabel } from '../api/queries'
@@ -50,20 +51,13 @@ export function ReceiptPage() {
 }
 
 function Waiting({ receipt }: { receipt: Receipt }) {
-  const [seconds, setSeconds] = useState(0)
-  useEffect(() => {
-    const t = setInterval(() => setSeconds((s) => s + 1), 1000)
-    return () => clearInterval(t)
-  }, [])
-  return (
-    <section className="card center stack" aria-live="polite">
-      <div className="spinner" aria-hidden />
-      <p>
-        <b>{receipt.model}</b>이(가) 영수증을 읽고 있어요 · {seconds}초
-      </p>
-      <p className="muted small">보통 20초에서 2분 걸려요. 이 화면을 나가도 계속 읽어요.</p>
-    </section>
-  )
+  const job = useQuery({
+    queryKey: ['job', receipt.jobId],
+    queryFn: () => api.get<Job>('/api/jobs/' + receipt.jobId),
+    enabled: receipt.jobId != null,
+    refetchInterval: 2000,
+  })
+  return <JobProgress job={job.data} doing="영수증을 읽고 있어요" />
 }
 
 function Failed({ receipt }: { receipt: Receipt }) {

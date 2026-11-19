@@ -25,6 +25,8 @@ pantry:
     default-model: ${AI_DEFAULT_MODEL:gemma4:26b}
     timeout: 3m          # 첫 호출은 모델 로딩 시간이 더해진다
     max-attempts: 2      # 연결 오류 · 형식 오류일 때 한 번 더
+    keep-alive: 30m      # 마지막 호출 뒤 모델을 메모리에 남겨 둘 시간 (Ollama 기본 5분)
+    warm-up: true        # 서버가 뜰 때 기본 모델을 미리 올림
     worker:
       enabled: true
       poll-interval: 1s

@@ -15,6 +15,9 @@ public interface LlmClient {
     /** 한 번 호출. 실패하면 {@link LlmException}. */
     LlmResponse chat(LlmRequest request);
 
+    /** 모델을 메모리에 미리 올린다 (첫 요청의 로딩 시간을 없애기 위해). @return 걸린 시간(ms) */
+    long warmUp(String model);
+
     record ModelInfo(String name, boolean supportsVision) {}
 
     /**
