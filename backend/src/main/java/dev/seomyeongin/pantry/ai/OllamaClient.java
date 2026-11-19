@@ -27,8 +27,10 @@ public class OllamaClient implements LlmClient {
     private final RestClient http;
     private final String keepAlive;
     private final String defaultModel;
+    private final int numCtx;
 
     public OllamaClient(AiProperties props) {
+        this.numCtx = props.numCtx();
         this.keepAlive = props.keepAliveParam();
         this.defaultModel = props.defaultModel();
         JdkClientHttpRequestFactory factory = new JdkClientHttpRequestFactory(
@@ -70,7 +72,7 @@ public class OllamaClient implements LlmClient {
         body.put("stream", false);
         body.put("think", false);
         body.put("format", req.jsonSchema());
-        body.put("options", Map.of("temperature", 0));
+        body.put("options", options(Map.of("temperature", 0)));
         body.put("keep_alive", keepAliveFor(req.model()));
 
         ChatResponse res = call(() -> http.post().uri("/api/chat").body(body).retrieve().body(ChatResponse.class));
@@ -94,9 +96,17 @@ public class OllamaClient implements LlmClient {
     @Override
     public long warmUp(String model) {
         long start = System.nanoTime();
-        call(() -> http.post().uri("/api/generate").body(Map.of("model", model, "keep_alive", keepAliveFor(model)))
+        // 미리 올릴 때도 같은 num_ctx를 줘야 한다. 다르면 첫 요청에서 Ollama가 모델을 다시 올린다.
+        call(() -> http.post().uri("/api/generate").body(Map.of("model", model, "keep_alive", keepAliveFor(model),
+                        "options", options(Map.of())))
                 .retrieve().toBodilessEntity());
         return (System.nanoTime() - start) / 1_000_000;
+    }
+
+    private Map<String, Object> options(Map<String, Object> base) {
+        Map<String, Object> o = new LinkedHashMap<>(base);
+        if (numCtx > 0) o.put("num_ctx", numCtx);
+        return o;
     }
 
     private static <T> T call(java.util.function.Supplier<T> request) {
