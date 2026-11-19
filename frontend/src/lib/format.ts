@@ -1,0 +1,61 @@
+import type { LineProblem, ReceiptStatus, Unit } from '../api/types'
+
+export function won(n: number | null | undefined): string {
+  return n == null ? '' : n.toLocaleString('ko-KR') + '원'
+}
+
+/** 123.000 → 123, 0.5 → 0.5 */
+export function qty(n: number | null | undefined): string {
+  return n == null ? '' : String(Number(n))
+}
+
+/**
+ * 화면에 보이는 양. 소문자 l은 숫자 1과 헷갈려 L로 쓰고, 1000 이상은 큰 단위로 (2000ml → 2L, 1500g → 1.5kg).
+ */
+export function amount(n: number | null | undefined, unit: Unit | null | undefined): string {
+  if (n == null) return ''
+  const v = Number(n)
+  if (unit === 'ml' && v >= 1000) return `${+(v / 1000).toFixed(2)}L`
+  if (unit === 'g' && v >= 1000) return `${+(v / 1000).toFixed(2)}kg`
+  return `${qty(v)}${unit === 'l' ? 'L' : (unit ?? '')}`
+}
+
+export function shortDate(iso: string | null | undefined): string {
+  if (!iso) return ''
+  const d = new Date(iso.length === 10 ? iso + 'T00:00:00' : iso)
+  return `${d.getMonth() + 1}/${d.getDate()}`
+}
+
+export function daysLeftLabel(days: number | null): string {
+  if (days == null) return '기한 없음'
+  if (days < 0) return `${-days}일 지남`
+  if (days === 0) return '오늘까지'
+  return `D-${days}`
+}
+
+export function daysLeftTone(days: number | null): 'bad' | 'warn' | 'ok' | 'muted' {
+  if (days == null) return 'muted'
+  if (days < 0) return 'bad'
+  if (days <= 3) return 'warn'
+  return 'ok'
+}
+
+export const STATUS_LABEL: Record<ReceiptStatus, string> = {
+  UPLOADED: '읽기 대기',
+  PARSING: '읽는 중',
+  PARSED: '확인 필요',
+  CONFIRMED: '냉장고에 넣음',
+  FAILED: '읽기 실패',
+}
+
+export const PROBLEM_LABEL: Record<LineProblem, string> = {
+  NO_INGREDIENT: '재료를 골라 주세요',
+  NO_QTY: '수량을 입력해 주세요',
+  NO_UNIT: '단위를 골라 주세요',
+  UNIT_MISMATCH: '이 재료에 맞지 않는 단위예요',
+  INVALID_EXPIRY: '유통기한이 구매일보다 빨라요',
+}
+
+export const CATEGORIES = ['채소', '과일', '육류', '해산물', '유제품', '가공식품', '곡물', '조미료', '기타']
+
+export const UNIT_TYPE_LABEL = { WEIGHT: '무게 (g)', VOLUME: '부피 (ml)', COUNT: '개수 (개)' } as const

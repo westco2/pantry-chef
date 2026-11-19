@@ -3,7 +3,7 @@
 영수증을 찍으면 로컬 AI가 품목을 읽어 냉장고에 넣고, 가진 재료로 만들 요리와 사야 할 재료를 알려 주는 두 사람용 식재료 관리 앱.
 
 - 설계: [docs/design.md](docs/design.md)
-- 상태: Phase 2 완료 — 영수증 업로드 → AI 작업 큐 · 워커 → 확인 · 수정 → 확정, 작업별 모델 선택 (화면은 아직)
+- 상태: Phase 2 완료 + 화면 — 영수증 찍기 → AI 인식 → 확인 · 수정 → 냉장고, 작업별 모델 선택
 
 ## 구성
 
@@ -17,8 +17,8 @@
 
 ```sh
 docker compose up -d                 # PostgreSQL (localhost:5433)
-cd backend && ./gradlew bootRun      # API (localhost:8080)
-cd frontend && npm install && npm run dev
+cd backend && ./gradlew bootRun      # API (localhost:8091)
+cd frontend && npm install && npm run dev   # 화면 (localhost:5173, /api는 8091로 넘김)
 ```
 
 AI 기능은 Ollama가 필요하다 (`OLLAMA_URL`, 기본 `http://localhost:11434`). 설정 예시는 `.env.example`.

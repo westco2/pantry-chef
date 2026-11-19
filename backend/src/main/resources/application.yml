@@ -1,3 +1,6 @@
+server:
+  port: ${SERVER_PORT:8091}   # 8080은 다른 서비스가 쓰는 경우가 많아 피한다 (프런트 개발 프록시도 8091)
+
 spring:
   application:
     name: pantry-chef-api
