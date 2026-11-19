@@ -1,0 +1,79 @@
+package dev.seomyeongin.pantry.support;
+
+import dev.seomyeongin.pantry.ai.LlmClient;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Deque;
+import java.util.List;
+import java.util.concurrent.ConcurrentLinkedDeque;
+
+/**
+ * 테스트용 모델. 정해 둔 응답을 차례로 돌려주고, 정해 둔 것이 없으면 기본 영수증을 돌려준다.
+ * 실제 모델의 정확도는 테스트하지 않는다. 테스트하는 것은 그 출력을 받아 처리하는 코드다.
+ */
+public class FakeLlmClient implements LlmClient {
+
+    public static final String VISION_A = "gemma4:26b";      // 시스템 기본값과 같은 이름
+    public static final String VISION_B = "qwen3.8:27b";
+    public static final String TEXT_ONLY = "text-only:8b";
+    public static final String RETIRED = "retired-vision:4b"; // 설치 목록에서 빼는 테스트용
+    public static final long PROCESS_MS = 1234;
+
+    private final Deque<Object> script = new ConcurrentLinkedDeque<>();
+    private final List<LlmRequest> calls = Collections.synchronizedList(new ArrayList<>());
+    private volatile boolean retiredInstalled = true;
+
+    public void willReturn(String content) {
+        script.add(content);
+    }
+
+    public void willThrow(RuntimeException e) {
+        script.add(e);
+    }
+
+    public void setRetiredInstalled(boolean installed) {
+        this.retiredInstalled = installed;
+    }
+
+    public void reset() {
+        script.clear();
+        calls.clear();
+    }
+
+    public List<LlmRequest> calls() {
+        return List.copyOf(calls);
+    }
+
+    @Override
+    public List<ModelInfo> listModels() {
+        List<ModelInfo> list = new ArrayList<>(List.of(
+                new ModelInfo(VISION_A, true), new ModelInfo(VISION_B, true), new ModelInfo(TEXT_ONLY, false)));
+        if (retiredInstalled) list.add(new ModelInfo(RETIRED, true));
+        return list;
+    }
+
+    @Override
+    public LlmResponse chat(LlmRequest request) {
+        calls.add(request);
+        Object next = script.poll();
+        if (next instanceof RuntimeException e) throw e;
+        String content = next != null ? (String) next : defaultReceipt();
+        return new LlmResponse(content, 0, PROCESS_MS);
+    }
+
+    /** 어제 산 영수증. 사전에 바로 연결되는 것(대파, 우유, 달걀→계란)과 안 되는 것(삼겹살, 깐마늘)이 섞여 있다. */
+    public static String defaultReceipt() {
+        String yesterday = LocalDate.now(ZoneId.of("Asia/Seoul")).minusDays(1).toString();
+        return """
+                {"storeName":"동네마트","purchasedAt":"%s","totalAmount":37430,"items":[
+                 {"rawName":"국산 대파 1단","qty":1,"price":2980,"isIngredient":true,"ingredientName":"대파","amountPerItem":null,"unit":null},
+                 {"rawName":"한돈 삼겹살 구이용 600g","qty":1,"price":15900,"isIngredient":true,"ingredientName":"삼겹살","amountPerItem":600,"unit":"g"},
+                 {"rawName":"서울우유 1L","qty":2,"price":5960,"isIngredient":true,"ingredientName":"우유","amountPerItem":1,"unit":"l"},
+                 {"rawName":"국산 깐마늘 200g","qty":1,"price":3500,"isIngredient":true,"ingredientName":"깐마늘","amountPerItem":200,"unit":"g"},
+                 {"rawName":"비닐봉투 20L","qty":1,"price":100,"isIngredient":false,"ingredientName":null,"amountPerItem":null,"unit":null},
+                 {"rawName":"무항생제 계란 30구","qty":1,"price":8990,"isIngredient":true,"ingredientName":"달걀","amountPerItem":30,"unit":"개"}
+                ]}""".formatted(yesterday);
+    }
+}

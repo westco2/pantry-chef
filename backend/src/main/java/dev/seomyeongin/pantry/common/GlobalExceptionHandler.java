@@ -10,6 +10,8 @@ import org.springframework.security.core.AuthenticationException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
+import org.springframework.web.multipart.support.MissingServletRequestPartException;
 
 /** 모든 오류를 RFC 9457 ProblemDetail로 돌려준다. 본문에는 항상 code가 들어간다. */
 @RestControllerAdvice
@@ -43,6 +45,16 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(OptimisticLockingFailureException.class)
     ProblemDetail handleOptimisticLock(OptimisticLockingFailureException e) {
         return problem(HttpStatus.CONFLICT, "CONCURRENT_UPDATE", "다른 사람이 먼저 바꿨어요. 새로고침 후 다시 시도해 주세요");
+    }
+
+    @ExceptionHandler(MaxUploadSizeExceededException.class)
+    ProblemDetail handleTooLarge(MaxUploadSizeExceededException e) {
+        return problem(HttpStatus.CONTENT_TOO_LARGE, "FILE_TOO_LARGE", "사진이 너무 커요 (최대 10MB)");
+    }
+
+    @ExceptionHandler(MissingServletRequestPartException.class)
+    ProblemDetail handleMissingPart(MissingServletRequestPartException e) {
+        return problem(HttpStatus.BAD_REQUEST, "MISSING_FILE", "사진을 같이 보내 주세요");
     }
 
     @ExceptionHandler(AuthenticationException.class)

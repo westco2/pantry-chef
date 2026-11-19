@@ -1,6 +1,6 @@
 # Pantry Chef 설계
 
-> 초안 (2026-11-18). 만들면서 바뀐 결정은 이 문서와 [결정 기록](#결정-기록)에 함께 남긴다.
+> 초안 2026-11-18, 2주차 반영 2026-11-19. 만들면서 바뀐 결정은 이 문서와 [결정 기록](#결정-기록)에 함께 남긴다.
 
 ## 1. 왜 만드나
 
@@ -77,13 +77,16 @@ ingredient_alias     id PK, ingredient_id FK, alias_normalized UQ,
 receipt              id PK, household_id FK, created_by_user_id FK,
                      image_path, store_name, purchased_at, total_amount,
                      status ENUM(UPLOADED, PARSING, PARSED, CONFIRMED, FAILED),
-                     parser ENUM(VISION, OCR_LLM, REGEX), model_id FK NULL, parse_ms,
+                     parser ENUM(VISION), model_id FK NULL, last_job_id FK NULL, parse_ms,
+                     version,                                                    -- 동시 확정 방지
                      created_at, confirmed_at
-receipt_line         id PK, receipt_id FK, line_no,
+receipt_line         id PK, receipt_id FK, line_no, UQ(receipt_id, line_no)
                      raw_name, raw_qty, raw_price,                               -- 원문
-                     ai_is_ingredient, ai_ingredient_id, ai_qty, ai_unit, ai_expires_at,  -- AI 제안
+                     ai_is_ingredient, ai_name, ai_ingredient_id,                -- AI 제안
+                     ai_qty, ai_unit, ai_expires_at,
                      ingredient_id, qty, unit, expires_at, excluded,             -- 최종값
-                     edited BOOLEAN                                              -- 제안 ≠ 최종
+                     user_added,                                                 -- 사용자가 직접 추가한 줄
+                     edited BOOLEAN                                              -- 확정 시 계산: 제안 ≠ 최종
 
 ── 냉장고 ─────────────────────────────────────────────
 pantry_lot           id PK, household_id FK, ingredient_id FK, created_by_user_id FK,
@@ -112,15 +115,15 @@ shopping_item        id PK, household_id FK, created_by_user_id FK, ingredient_i
 ── AI ────────────────────────────────────────────────
 ai_model             id PK, name UQ (예: gemma4:26b), display_name,
                      supports_vision, enabled, created_at
-household_ai_setting household_id FK, task ENUM(RECEIPT_PARSE, CLASSIFY, RECIPE_GEN),
+household_ai_setting household_id FK, task ENUM(RECEIPT_PARSE, RECIPE_GEN),
                      model_id FK,  PK(household_id, task)
 ai_job               id PK, household_id FK, user_id FK,
-                     type ENUM(RECEIPT_PARSE, RECOMMEND, LOOKUP),
+                     type ENUM(RECEIPT_PARSE)          -- 3 · 4주차에 RECOMMEND, LOOKUP 추가
                      status ENUM(QUEUED, RUNNING, DONE, FAILED),
                      model_id FK, prompt_version, payload JSONB, result JSONB,
                      error, attempts, latency_ms, output_valid BOOLEAN,
                      created_at, started_at, finished_at
-                     INDEX (status, created_at)
+                     INDEX (created_at, id) WHERE status = 'QUEUED' 
 ```
 
 ### 설계 포인트
@@ -130,6 +133,9 @@ ai_job               id PK, household_id FK, user_id FK,
 - **가구 단위 권한**: 모든 데이터는 `household_id`로 묶는다. 다른 가구의 묶음 id로 요청하면 **404**(존재 여부도 알려 주지 않음). 가구가 없으면 403 `HOUSEHOLD_REQUIRED`.
 - **동시 소비**: 두 사람이 같은 묶음을 동시에 쓰면 `version`(낙관적 락)으로 늦은 쪽을 409 `CONCURRENT_UPDATE`로 막는다. 앱은 새로 불러와 다시 시도한다. (테스트: 8명이 동시에 쓰면 1명 성공, 7명 409, 수량은 정확히 1만 줄어듦)
 - **단위**: 입력은 g · kg · ml · l · 개. 단 · 팩 · 봉지 · 모 · 알 · 통은 "개"로 본다. 종류가 다른 단위는 400 `UNIT_MISMATCH`.
+- **영수증 확정**: 빼지 않은 줄마다 묶음을 만든다. 두 사람이 동시에 확정하면 영수증 `version`으로 한쪽만 성공한다 (테스트: 6번 동시 확정 → 200 한 번, 409 다섯 번, 묶음은 한 벌).
+- **별칭 배우기**: AI가 붙인 이름(`ai_name`, 예: "깐마늘")이 사전에 없었고 사용자가 재료(마늘)를 골랐다면, 확정할 때 그 이름을 별칭으로 저장한다. 다음 영수증부터는 바로 연결된다.
+- **AI가 읽은 줄은 지우지 않는다**: 잘못 읽은 줄은 "빼기"(`excluded`)로만. 지우면 인식 정확도를 셀 수 없다. 사용자가 직접 추가한 줄만 지울 수 있다.
 - **취향 합치기**: 추천 시 두 사람의 알레르기 · 기피 재료는 합집합으로 제외, 한 명이라도 싫어요한 레시피는 제외.
 
 ## 5. API
@@ -155,10 +161,14 @@ ai_job               id PK, household_id FK, user_id FK,
 | POST           | `/api/receipts`                     | 이미지 업로드(multipart, 선택 `modelId`) → `202 {receiptId, jobId}`     |
 | GET            | `/api/receipts/{id}`                | 상태와 품목별 AI 제안                                                   |
 | PATCH          | `/api/receipts/{id}/lines/{lineId}` | 재료 · 수량 · 단위 · 유통기한 · 제외 여부 수정                           |
-| POST · DELETE  | `/api/receipts/{id}/lines[/{lineId}]` | 품목 추가 · 삭제                                                     |
+| GET            | `/api/receipts`                     | 최근 영수증 50장                                                       |
+| PATCH          | `/api/receipts/{id}`                | 구매일 · 가게 이름 수정                                                 |
+| POST · DELETE  | `/api/receipts/{id}/lines[/{lineId}]` | 품목 추가 · 삭제 (삭제는 직접 추가한 줄만)                             |
 | POST           | `/api/receipts/{id}/confirm`        | 확정 → 묶음 생성, 고친 이름은 별칭으로 저장. 이미 확정이면 409          |
 | POST           | `/api/receipts/{id}/reparse`        | `{modelId}` 다른 모델로 다시 인식                                       |
-| POST           | `/api/receipts/{id}/compare`        | `{modelIds}` 같은 영수증을 여러 모델로 돌려 비교                        |
+| POST           | `/api/receipts/{id}/compare`        | `{modelIds}` 같은 영수증을 여러 모델로 돌려 비교 (4주차)                 |
+
+품목마다 `problems`(확정 전에 고칠 것)를 돌려준다: `NO_INGREDIENT`(사전에 없음), `NO_QTY`, `NO_UNIT`, `UNIT_MISMATCH`, `INVALID_EXPIRY`. 하나라도 남으면 확정은 400 `RECEIPT_HAS_PROBLEMS`.
 
 ### 재료 사전
 
@@ -205,12 +215,41 @@ ai_job               id PK, household_id FK, user_id FK,
 
 - **호출은 한 곳에서**: `LlmClient` 인터페이스 하나로 감싼다. 작업 코드는 모델 이름을 모른다.
 - **모델 결정 순서**: 요청의 `modelId` → 가구의 작업별 설정 → 시스템 기본값(`pantry.ai.default-model`).
-- **모델 목록**: 서버 시작 시 Ollama `/api/tags` · `/api/show`로 `ai_model`을 채운다. 이미지 입력이 안 되는 모델은 영수증 인식에서 고를 수 없다.
+- **모델 목록**: 서버 시작 시 Ollama `/api/tags`로 이름을, 모델마다 `/api/show`로 기능을 가져와 `ai_model`을 채운다. `/api/tags`의 기능 목록은 모델에 따라 빠져 있어 쓰지 않는다(gemma4:26b는 이미지를 읽는데 vision이 없음). 이미지 입력이 안 되는 모델은 영수증 인식에서 고를 수 없다. Ollama에서 사라진 모델은 지우지 않고 `enabled=false`.
 - **선택한 모델이 없으면** 다른 모델로 몰래 바꾸지 않고 실패시킨다. 비교 데이터가 섞이지 않게 하기 위해서다.
 - **요청 설정**: `"think": false`(생각 과정 끄기), `format`에 JSON 스키마(구조화 출력), 낮은 temperature.
 - **기록**: 작업마다 모델, 프롬프트 버전, 처리 시간, 출력 형식 유효 여부를 남긴다.
 - **Ollama 설정**: `OLLAMA_MAX_LOADED_MODELS=2`로 두 모델을 함께 올려 둔다. 처리 시간 측정에서 첫 로딩은 뺀다.
-- **영수증 인식 순서**: 비전 모델로 바로 JSON → 실패 시 OCR + 텍스트 모델 → 정규식.
+- **영수증 인식**: 비전 모델 한 번 호출로 품목 읽기와 "일반 재료 이름 붙이기"(예: "국산 깐마늘 200g" → "깐마늘")까지. 재료 사전 연결, 수량 × 용량 계산, 유통기한은 코드가 한다(`ReceiptSuggester`, DB 없이 단위 테스트). OCR · 정규식 대체 경로는 비전 모델 실패율을 재 보고 필요하면 넣는다.
+
+### AI 작업 큐
+
+```
+업로드 ─(같은 트랜잭션)─ receipt 저장 + ai_job(QUEUED) 등록 → 202 {receiptId, jobId}
+
+워커 (스케줄러 스레드 1개, 1초마다 큐가 빌 때까지)
+  ① 가져가기   UPDATE ai_job SET status='RUNNING', attempts+1
+              WHERE id = (SELECT id … WHERE status='QUEUED' ORDER BY created_at
+                          LIMIT 1 FOR UPDATE SKIP LOCKED) RETURNING id
+  ② 모델 호출  트랜잭션 밖 (수십 초 동안 DB 연결을 잡지 않음)
+  ③ 저장      짧은 트랜잭션: 품목을 통째로 바꾸고 PARSED, 작업 DONE
+  실패        형식 오류 · 연결 오류 → 최대 2번까지 다시, 모델 없음(404) → 바로 FAILED
+  재시작      RUNNING으로 남은 작업을 QUEUED로 (워커가 한 대일 때만 안전)
+```
+
+- **중복 방지와 SKIP LOCKED의 역할을 나눠서 테스트했다**: 워커 8개가 작업 40개를 동시에 가져가도 중복 · 누락이 없다. 그런데 `SKIP LOCKED`를 빼도 이 테스트는 통과했다. 중복을 막는 건 "고르기 + 바꾸기"를 한 문장으로 한 덕분이고, `SKIP LOCKED`가 하는 일은 **다른 워커가 잡은 줄을 기다리지 않는 것**이다. 그래서 "앞 작업이 잠겨 있으면 3초 안에 다음 작업을 가져간다" 테스트를 따로 두었다 (`SKIP LOCKED`를 빼면 시간 초과로 실패).
+- **같은 작업이 두 번 돌아도 결과는 한 벌**: 저장 단계에서 품목을 지우고 다시 넣는다. 서버가 ②와 ③ 사이에 꺼져도 다시 돌리면 된다.
+
+### 첫 측정 (2026-11-19, 참고용)
+
+직접 만든 가짜 영수증 이미지 1장(품목 9줄 + 할인 1줄, 깨끗한 렌더링)으로 한 번씩 돌린 결과다. 실제 휴대폰 사진은 더 어렵고, 표본이 하나라 모델 선택의 근거로 쓰지 않는다. 4주차 비교 기능에서 여러 장 · 여러 번으로 다시 잰다.
+
+| 모델 | 처리 시간(로딩 제외) | 형식 | 품목 줄 | 메모 |
+| --- | --- | --- | --- | --- |
+| gemma4:26b | 16.5초, 16.7초 | 2/2 유효 | 9/9 | 같은 입력 · temperature 0인데 "삼겹살 600g"을 한 번은 1개, 한 번은 600g으로 읽음 |
+| qwen3.8:27b | 96.0초 | 1/1 유효 | 8/9 | 종량제봉투 줄을 빠뜨림 (재료가 아니라 영향은 없음) |
+
+두 모델 모두 가게 · 날짜 · 합계를 맞혔고 할인 줄은 넣지 않았다. 처음 돌렸을 때 "두부 300g × 2"와 "당근 1kg"이 단위 불일치로 막혔는데, 모델이 틀린 게 아니라 사전에서 두부 · 당근을 "개"로 세기 때문이었다. 개수로 세는 재료가 무게로 읽히면 산 개수를 쓰도록 규칙을 고쳤다.
 
 ### 추천 점수 (초안)
 
@@ -244,3 +283,10 @@ score = 0.6 × 필수 재료 보유율
 | 2026-11-18 | 세션 쿠키 + CSRF(SPA 방식), JWT 안 씀     | 같은 출처의 웹 앱 하나뿐. 로그아웃 · 만료를 서버에서 바로 처리 |
 | 2026-11-18 | 재료 사전은 가구와 상관없이 공유          | 별칭이 쌓일수록 모두의 인식이 좋아짐. 기본 재료 20개를 시드로 넣음 |
 | 2026-11-18 | 동시 수정은 낙관적 락 + 409              | 충돌이 드묾(두 사람). 비관적 락보다 단순하고 DB 잠금이 없음    |
+| 2026-11-19 | 재료 분류(CLASSIFY)를 영수증 인식 호출에 합침 | 모델 호출 한 번으로 줄임. 모델은 일반 이름까지만, 사전 연결은 코드가 해서 결과를 테스트할 수 있게 |
+| 2026-11-19 | 모델 호출은 트랜잭션 밖, 저장은 짧은 트랜잭션 | 호출이 수십 초 걸림. 그동안 DB 연결과 잠금을 잡지 않기 위해 |
+| 2026-11-19 | 작업 큐는 DB 테이블 + `SKIP LOCKED`, 메시지 브로커 없음 | 작업이 하루 몇 건. 영수증 저장과 작업 등록이 한 트랜잭션에 들어가 "저장됐는데 작업이 없는" 상태가 없음 |
+| 2026-11-19 | AI가 읽은 줄은 삭제 대신 "빼기"          | 지우면 인식 정확도 · 수정 비율을 셀 수 없음                    |
+| 2026-11-19 | 개수로 세는 재료가 무게로 읽히면 산 개수로 | 실제 모델로 돌려 보니 두부 · 당근이 단위 불일치로 막힘           |
+| 2026-11-19 | 모델 기능은 `/api/show`에서              | `/api/tags`에는 gemma4의 vision이 빠져 있어 영수증에 고를 수 없었음 |
+| 2026-11-19 | 이미지는 JPEG · PNG만, 파일 앞부분으로 판단 | Ollama가 읽는 형식. 확장자 · Content-Type은 바꿔 보낼 수 있음  |

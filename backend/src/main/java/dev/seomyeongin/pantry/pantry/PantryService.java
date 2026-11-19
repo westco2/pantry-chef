@@ -69,6 +69,16 @@ public class PantryService {
         return toResponse(lot);
     }
 
+    /** 영수증 확정. 수량은 이미 기본 단위로 바꾼 값. 호출한 쪽의 트랜잭션에 함께 들어간다. */
+    @Transactional
+    public PantryLot addFromReceipt(Long userId, Long householdId, Ingredient ingredient, BigDecimal baseQty,
+                                    LocalDate purchasedAt, LocalDate expiresAt, Long receiptLineId) {
+        PantryLot lot = lots.save(PantryLot.fromReceipt(householdId, ingredient, userId, baseQty, purchasedAt,
+                expiresAt, receiptLineId, clock.instant()));
+        events.save(new PantryEvent(lot.getId(), userId, PantryEvent.Type.ADD, baseQty, "영수증", clock.instant()));
+        return lot;
+    }
+
     @Transactional
     public LotResponse consume(Long userId, Long householdId, Long lotId, ConsumeRequest req) {
         PantryLot lot = find(householdId, lotId);

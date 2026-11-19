@@ -1,0 +1,80 @@
+package dev.seomyeongin.pantry.job;
+
+import dev.seomyeongin.pantry.ai.AiProperties;
+import java.sql.Timestamp;
+import java.time.Clock;
+import java.util.Optional;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+
+/**
+ * DB 테이블을 작업 큐로 쓴다. 워커가 여러 개여도 같은 작업을 두 번 가져가지 않도록
+ * {@code FOR UPDATE SKIP LOCKED}로 다른 워커가 잡고 있는 줄은 건너뛴다.
+ */
+@Service
+public class AiJobQueue {
+
+    private final AiJobRepository jobs;
+    private final JdbcClient jdbc;
+    private final AiProperties props;
+    private final Clock clock;
+
+    public AiJobQueue(AiJobRepository jobs, JdbcClient jdbc, AiProperties props, Clock clock) {
+        this.jobs = jobs;
+        this.jdbc = jdbc;
+        this.props = props;
+        this.clock = clock;
+    }
+
+    /** 호출한 쪽의 트랜잭션에 함께 들어간다 (영수증 저장과 작업 등록이 같이 커밋되도록). */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public AiJob enqueue(Long householdId, Long userId, AiJob.Type type, Long modelId, String promptVersion,
+                         String payloadJson) {
+        return jobs.save(new AiJob(householdId, userId, type, modelId, promptVersion, payloadJson, clock.instant()));
+    }
+
+    /**
+     * 가장 오래 기다린 작업 하나를 RUNNING으로 바꾸고 id를 돌려준다. 고르기와 바꾸기가 한 문장이라
+     * 그 사이에 다른 워커가 끼어들 수 없다. 모델 호출은 이 트랜잭션이 끝난 뒤에 한다 (DB 연결을 오래 잡지 않게).
+     */
+    @Transactional
+    public Optional<Long> claimNext() {
+        return jdbc.sql("""
+                        UPDATE ai_job SET status = 'RUNNING', attempts = attempts + 1, started_at = :now
+                        WHERE id = (SELECT id FROM ai_job
+                                    WHERE status = 'QUEUED'
+                                    ORDER BY created_at, id
+                                    LIMIT 1
+                                    FOR UPDATE SKIP LOCKED)
+                        RETURNING id
+                        """)
+                .param("now", Timestamp.from(clock.instant()))
+                .query(Long.class)
+                .optional();
+    }
+
+    @Transactional(readOnly = true)
+    public AiJob get(Long id) {
+        return jobs.findById(id).orElseThrow();
+    }
+
+    @Transactional
+    public void complete(Long id, String resultJson, long latencyMs) {
+        jobs.findById(id).orElseThrow().complete(resultJson, latencyMs, clock.instant());
+    }
+
+    /** @return 다시 큐에 넣었으면 true, 최종 실패면 false */
+    @Transactional
+    public boolean failOrRetry(Long id, String error, Boolean outputValid, boolean retryable) {
+        return jobs.findById(id).orElseThrow()
+                .failOrRetry(error, outputValid, retryable, props.maxAttempts(), clock.instant());
+    }
+
+    /** 서버가 작업 도중 꺼졌다면 RUNNING으로 남은 작업을 다시 큐에 넣는다. 워커가 한 대뿐일 때만 안전하다. */
+    @Transactional
+    public int requeueInterrupted() {
+        return jdbc.sql("UPDATE ai_job SET status = 'QUEUED', started_at = NULL WHERE status = 'RUNNING'").update();
+    }
+}

@@ -60,6 +60,10 @@ public class PantryLot {
     @Column(nullable = false, updatable = false)
     private Source source;
 
+    /** 영수증으로 들어온 묶음이면 그 품목 줄. */
+    @Column(name = "receipt_line_id", updatable = false)
+    private Long receiptLineId;
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)
     private Status status;
@@ -91,6 +95,14 @@ public class PantryLot {
         this.source = source;
         this.status = Status.ACTIVE;
         this.createdAt = now;
+    }
+
+    public static PantryLot fromReceipt(Long householdId, Ingredient ingredient, Long createdByUserId, BigDecimal qty,
+                                        LocalDate purchasedAt, LocalDate expiresAt, Long receiptLineId, Instant now) {
+        PantryLot lot = new PantryLot(householdId, ingredient, createdByUserId, qty, purchasedAt, expiresAt,
+                Source.RECEIPT, now);
+        lot.receiptLineId = receiptLineId;
+        return lot;
     }
 
     /** 사용. 남은 양보다 많이 쓸 수 없다. 다 쓰면 USED_UP. */

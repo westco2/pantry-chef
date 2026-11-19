@@ -4,6 +4,7 @@ import dev.seomyeongin.pantry.common.ApiException;
 import dev.seomyeongin.pantry.ingredient.IngredientDtos.CreateRequest;
 import dev.seomyeongin.pantry.ingredient.IngredientDtos.IngredientResponse;
 import java.time.Clock;
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -60,6 +61,18 @@ public class IngredientService {
     public Ingredient get(Long id) {
         return ingredients.findById(id)
                 .orElseThrow(() -> ApiException.notFound("INGREDIENT_NOT_FOUND", "재료를 찾을 수 없어요"));
+    }
+
+    /** 이름이나 별칭이 정확히 같은 재료 (공백 · 대소문자 · 전각 무시). */
+    @Transactional(readOnly = true)
+    public Optional<Ingredient> findByName(String name) {
+        String normalized = IngredientNames.normalize(name);
+        return normalized.isEmpty() ? Optional.empty() : ingredients.findByExactName(normalized);
+    }
+
+    @Transactional(readOnly = true)
+    public Map<Long, Ingredient> getAll(Collection<Long> ids) {
+        return ingredients.findAllById(ids).stream().collect(Collectors.toMap(Ingredient::getId, i -> i));
     }
 
     private List<IngredientResponse> toResponses(List<Ingredient> list) {

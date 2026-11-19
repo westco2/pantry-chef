@@ -11,11 +11,21 @@ spring:
       ddl-auto: validate   # 스키마는 Flyway만 바꾼다
   flyway:
     enabled: true
+  servlet:
+    multipart:
+      max-file-size: 10MB
+      max-request-size: 11MB
 
 pantry:
   ai:
     ollama-url: ${OLLAMA_URL:http://localhost:11434}
     default-model: ${AI_DEFAULT_MODEL:gemma4:26b}
+    timeout: 3m          # 첫 호출은 모델 로딩 시간이 더해진다
+    max-attempts: 2      # 연결 오류 · 형식 오류일 때 한 번 더
+    worker:
+      enabled: true
+      poll-interval: 1s
+  upload-dir: ${UPLOAD_DIR:uploads}   # 영수증 사진. git에 올리지 않는다
 
 management:
   endpoints:
