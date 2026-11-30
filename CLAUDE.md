@@ -1,0 +1,29 @@
+# Pantry Chef — 작업 규칙
+
+영수증 → 냉장고 재료 → 레시피 추천. 두 사람이 한 가구로 쓴다. 설계와 결정 기록은 `docs/design.md`.
+비공개 저장소(GitHub westco2/pantry-chef). 나중에 공개 · 포트폴리오에 쓸 예정이라 **모든 설계 선택을 설명할 수 있게** 결정과 이유를 남긴다.
+
+## 구조 요약
+- `backend/` Java 17 · Spring Boot · PostgreSQL(Flyway). AI 작업은 `ai_job` 테이블 큐(`FOR UPDATE SKIP LOCKED`) + 워커.
+- `frontend/` React 19 + Vite + TanStack Query. 개발 서버 5173, `/api`는 8091로 프록시.
+- AI: 맥미니의 Ollama(`gemma4:26b` 기본, my-home-control과 같은 모델을 공유). `num_ctx`는 서버 설정(32768)과 맞춘다.
+
+## 명령 · 포트
+```sh
+cd backend && ./gradlew test                       # 테스트 (Testcontainers → Docker 필요, Ollama 불필요)
+cd backend && ./gradlew bootRun                    # API 8091 (기본값. 8080은 포트폴리오 Caddy가 쓴다)
+cd frontend && npm run dev                         # 5173
+cd frontend && npx tsc -b && npx oxlint            # 타입 · 린트
+```
+- 지금은 개발 서버로만 띄운다. **자동 시작(launchd)은 하지 않기로 함** (사용자 결정, 2026-11-21).
+
+## 데이터 규칙 (중요)
+- 냉장고 · 영수증 데이터는 실제 생활 데이터다. **실제 데이터로 시험하지 않는다**(사용 · 버리기 · 삭제는 기록과 통계에 남는다).
+  화면 확인은 테스트 데이터나 백엔드 테스트로.
+- 실제 영수증 이미지(`uploads/`) · `.env` · 키를 커밋하지 않는다.
+- AI가 분류한 결과는 사용자가 확인한 뒤 저장한다(자동 저장 금지).
+
+## 커밋
+- 작성자: 서명인 <westco2@naver.com>. 메시지는 한국어로, 무엇을 · 왜.
+- 진행 단계 이름은 "Phase 1, Phase 2…" ("주차" 아님).
+- Ollama 서버 설정(맥미니 launchd) 변경은 사용자 확인 후.
