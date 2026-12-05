@@ -14,13 +14,14 @@
 cd backend && ./gradlew test                       # 테스트 (Testcontainers → Docker 필요, Ollama 불필요)
 cd backend && ./gradlew bootRun                    # API 8091 (기본값. 8080은 다른 서비스가 쓴다)
 cd frontend && npm run dev                         # 5173
+cd frontend && npm run dev:mock                    # 가짜 API(메모리 데모 데이터)로 화면만 확인 · 캡처, 실제 백엔드에 닿지 않음
 cd frontend && npx tsc -b && npx oxlint            # 타입 · 린트
 ```
 - 지금은 개발 서버로만 띄운다. **자동 시작(launchd)은 하지 않기로 함** (사용자 결정, 2026-11-21).
 
 ## 데이터 규칙 (중요)
 - 냉장고 · 영수증 데이터는 실제 생활 데이터다. **실제 데이터로 시험하지 않는다**(사용 · 버리기 · 삭제는 기록과 통계에 남는다).
-  화면 확인은 테스트 데이터나 백엔드 테스트로.
+  화면 확인은 `npm run dev:mock`(가짜 API)이나 백엔드 테스트로. API를 바꾸면 `frontend/mock/api.ts`도 같이 고친다.
 - 실제 영수증 이미지(`uploads/`) · `.env` · 키를 커밋하지 않는다.
 - AI가 분류한 결과는 사용자가 확인한 뒤 저장한다(자동 저장 금지).
 
