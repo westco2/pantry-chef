@@ -2,7 +2,16 @@
 
 장 본 영수증을 찍으면 **로컬 AI가 품목을 읽어 냉장고에 넣고**, 가진 재료로 만들 요리와 사야 할 재료를 알려 주는 두 사람용 식재료 관리 웹 앱.
 
-`Java 17` `Spring Boot 4.1` `PostgreSQL` `React 19` `TypeScript` `Ollama (gemma4 · qwen3.8)` `Testcontainers`
+[![CI](https://github.com/westco2/pantry-chef/actions/workflows/ci.yml/badge.svg)](https://github.com/westco2/pantry-chef/actions/workflows/ci.yml)
+![Java 17](https://img.shields.io/badge/Java_17-ED8B00?style=flat-square&logo=openjdk&logoColor=white)
+![Spring Boot](https://img.shields.io/badge/Spring_Boot_4.1-6DB33F?style=flat-square&logo=springboot&logoColor=white)
+![PostgreSQL](https://img.shields.io/badge/PostgreSQL_16-4169E1?style=flat-square&logo=postgresql&logoColor=white)
+![React](https://img.shields.io/badge/React_19-20232A?style=flat-square&logo=react&logoColor=61DAFB)
+![TypeScript](https://img.shields.io/badge/TypeScript-3178C6?style=flat-square&logo=typescript&logoColor=white)
+![Ollama](https://img.shields.io/badge/Ollama-gemma4_·_qwen3.8-000000?style=flat-square&logo=ollama&logoColor=white)
+![Tests](https://img.shields.io/badge/tests-104-brightgreen?style=flat-square)
+
+> **한 줄 요약**: 비전 LLM은 영수증을 *읽기만* 하고, 재료 연결 · 단위 계산 · 추천 점수 · 재고 차감은 테스트된 코드가 합니다. 메시지 브로커 없이 PostgreSQL 테이블 하나로 AI 작업 큐를 만들었습니다.
 
 | 영수증 확인 | 냉장고 | 오늘 뭐 먹지 | 레시피 | 요리하기 |
 | --- | --- | --- | --- | --- |
@@ -23,6 +32,7 @@
 - **오늘 뭐 먹지**: 저장된 레시피를 보유율 · 임박 재료 · 부족한 재료 수로 점수 매겨 추천합니다. 둘 중 한 명이라도 싫어요한 요리는 빠집니다.
 - **요리하기**: 만든 만큼 유통기한이 가까운 묶음부터 냉장고에서 뺍니다.
 - **장보기**: 같은 재료는 단위를 맞춰 합치고(0.5kg + 200g → 700g), 영수증을 확정하면 산 재료가 자동으로 체크됩니다.
+- **홈 화면 앱(PWA)**: 아이폰 · 안드로이드 홈 화면에 앱처럼 설치합니다.
 - **모델 선택 · 비교 · 기록**: 작업마다 모델을 고를 수 있고, 확정한 영수증을 정답으로 여러 모델의 정확도와 처리 시간을 비교합니다. 버린 재료 비율, 영수증 수정 비율도 봅니다.
 
 ## 구성
@@ -31,11 +41,47 @@
 flowchart LR
     B["브라우저<br/>(React)"] -- "/api · 세션 쿠키 + CSRF" --> A["Spring Boot API"]
     A -- "영수증 저장 + 작업 등록<br/>(한 트랜잭션)" --> D[("PostgreSQL")]
-    W["AI 작업 워커<br/>(같은 앱, 동시 1개)"] -- "FOR UPDATE SKIP LOCKED<br/>로 작업 가져가기" --> D
+    W["AI 작업 워커<br/>(같은 앱, 기본 2개)"] -- "FOR UPDATE SKIP LOCKED<br/>로 작업 가져가기" --> D
     W -- "이미지 · 프롬프트 · JSON Schema" --> O["Ollama (로컬)<br/>gemma4 · qwen3.8"]
 ```
 
 오래 걸리는 AI 작업(영수증 읽기 16~100초)은 `202 {jobId}`로 바로 응답하고, 워커가 처리하는 동안 앱은 작업 상태를 확인합니다. 메시지 브로커 없이 DB 테이블을 큐로 써서, 영수증 저장과 작업 등록이 한 트랜잭션에 들어갑니다("저장됐는데 작업이 없는" 상태가 없음).
+
+영수증 한 장이 냉장고에 들어가기까지:
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor U as 사용자
+    participant API as API
+    participant DB as PostgreSQL
+    participant W as 워커
+    participant LLM as Ollama (비전)
+    U->>API: 영수증 사진 업로드
+    API->>DB: 영수증 + ai_job 저장 (한 트랜잭션)
+    API-->>U: 202 { jobId }
+    loop 몇 초마다
+        U->>API: 작업 상태? (대기 순서 · 예상 시간)
+    end
+    W->>DB: 작업 가져가기 (SKIP LOCKED)
+    W->>LLM: 사진 + JSON Schema
+    LLM-->>W: 품목 · 수량 · 가격 (읽기만)
+    Note over W: 코드가 재료 사전 연결 ·<br/>단위 · 유통기한 계산
+    W->>DB: AI 제안값 저장 (짧은 트랜잭션)
+    U->>API: 확인 · 수정 후 확정
+    API->>DB: 구매 묶음(lot) 생성 · 별칭 학습 · 장보기 체크
+```
+
+| 패키지 | 맡은 일 |
+| --- | --- |
+| `receipt/` | 업로드, AI 제안 → 사람 확인 → 확정, 모델 비교 채점 |
+| `job/` | `ai_job` 큐, 우선순위, 워커, 대기 순서 · 예상 시간 |
+| `ai/` | Ollama 클라이언트, 모델 목록 · 기능(vision) 확인, 워밍업 |
+| `ingredient/` | 재료 사전 · 별칭 · 단위 종류 |
+| `pantry/` | 구매 묶음(lot) 재고, 쓰기 · 버리기 · 보정 이력 |
+| `recipe/` · `recommend/` · `cook/` | 레시피 생성, 보유율 기반 추천 점수, 유통기한 순 차감 계획 |
+| `shopping/` · `stats/` | 장보기 합치기(단위 환산), 버린 비율 · 수정 비율 통계 |
+| `auth/` · `household/` | 세션 로그인 + CSRF, 두 사람이 한 가구를 공유 |
 
 ## 기술적으로 고민한 것
 
@@ -121,7 +167,7 @@ cd frontend && npm install && npm run dev  # 화면 (localhost:5173, /api는 809
 cd backend && ./gradlew test   # 104개. Testcontainers로 PostgreSQL을 띄움 (Docker 필요), Ollama는 필요 없음
 ```
 
-HTTP 요청부터 DB까지 확인하는 통합 테스트와, 단위 계산 · 추천 점수 · 차감 계획 · 채점 같은 순수 함수의 단위 테스트, 동시성 테스트가 있습니다.
+푸시마다 GitHub Actions가 백엔드 테스트와 화면 타입 검사 · 린트 · 빌드를 돌립니다. HTTP 요청부터 DB까지 확인하는 통합 테스트와, 단위 계산 · 추천 점수 · 차감 계획 · 채점 같은 순수 함수의 단위 테스트, 동시성 테스트가 있습니다.
 
 ## 문서
 
@@ -131,5 +177,4 @@ HTTP 요청부터 DB까지 확인하는 통합 테스트와, 단위 계산 · �
 
 - 실제 휴대폰 영수증 사진으로 모델별 정확도 측정
 - 알레르기 · 기피 재료 설정
-- 휴대폰 홈 화면 설치(PWA)
-- AI 작업 동시 처리 수(1 vs 2)와 모델 컨텍스트 크기(`num_ctx`)를 바꿔 처리량 · 메모리 측정
+- 상시 운영(자동 시작) · 배포. 지금은 개발 서버로만 띄웁니다

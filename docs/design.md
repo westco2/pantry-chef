@@ -48,7 +48,7 @@
         ▼
 Spring Boot API ── PostgreSQL
         │
-        └─ AI 워커 (같은 앱 안, 동시 실행 1) ── Ollama (맥미니, gemma4:26b · qwen3.8:27b)
+        └─ AI 워커 (같은 앱 안, 기본 2개 · 다른 모델 작업은 혼자) ── Ollama (맥미니, gemma4:26b · qwen3.8:27b)
 ```
 
 - **백엔드**: Java 17, Spring Boot 4.1, Spring Data JPA, Flyway, Spring Security(세션)

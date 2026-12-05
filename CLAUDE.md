@@ -1,17 +1,18 @@
 # Pantry Chef — 작업 규칙
 
 영수증 → 냉장고 재료 → 레시피 추천. 두 사람이 한 가구로 쓴다. 설계와 결정 기록은 `docs/design.md`.
-비공개 저장소(GitHub westco2/pantry-chef). 나중에 공개 · 포트폴리오에 쓸 예정이라 **모든 설계 선택을 설명할 수 있게** 결정과 이유를 남긴다.
+공개 저장소(GitHub westco2/pantry-chef, 포트폴리오). **모든 설계 선택을 설명할 수 있게** 결정과 이유를 남긴다.
+공개 저장소이므로 실제 생활 데이터 · 개인 정보 · 키가 커밋에 섞이지 않게 한다. 푸시하면 GitHub Actions CI가 돈다.
 
 ## 구조 요약
 - `backend/` Java 17 · Spring Boot · PostgreSQL(Flyway). AI 작업은 `ai_job` 테이블 큐(`FOR UPDATE SKIP LOCKED`) + 워커.
 - `frontend/` React 19 + Vite + TanStack Query. 개발 서버 5173, `/api`는 8091로 프록시.
-- AI: 맥미니의 Ollama(`gemma4:26b` 기본, my-home-control과 같은 모델을 공유). `num_ctx`는 서버 설정(32768)과 맞춘다.
+- AI: 맥미니의 Ollama(`gemma4:26b` 기본, 같은 맥미니의 다른 앱과 모델을 공유). `num_ctx`는 서버 설정(32768)과 맞춘다.
 
 ## 명령 · 포트
 ```sh
 cd backend && ./gradlew test                       # 테스트 (Testcontainers → Docker 필요, Ollama 불필요)
-cd backend && ./gradlew bootRun                    # API 8091 (기본값. 8080은 포트폴리오 Caddy가 쓴다)
+cd backend && ./gradlew bootRun                    # API 8091 (기본값. 8080은 다른 서비스가 쓴다)
 cd frontend && npm run dev                         # 5173
 cd frontend && npx tsc -b && npx oxlint            # 타입 · 린트
 ```
