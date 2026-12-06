@@ -94,6 +94,34 @@ class PreferenceApiTest extends IntegrationTest {
                 .andExpect(jsonPath("$.code").value("HOUSEHOLD_REQUIRED"));
     }
 
+    @Test
+    void 같은_사람이_동시에_저장해도_500_없이_마지막_하나의_상태로_끝난다() throws Exception {
+        int threads = 8;
+        java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(threads);
+        java.util.concurrent.CountDownLatch start = new java.util.concurrent.CountDownLatch(1);
+        java.util.List<java.util.concurrent.Future<Integer>> results = new java.util.ArrayList<>();
+        for (int i = 0; i < threads; i++) {
+            // 모두 같은 재료 a를 넣되 (같은 기본키), 나머지는 서로 다른 목록
+            String allergy = i % 2 == 0 ? "[" + aId + "," + bId + "]" : "[" + aId + "]";
+            String avoid = i % 2 == 0 ? "[]" : "[" + cId + "]";
+            results.add(pool.submit(() -> {
+                start.await();
+                return save(me, allergy, avoid).andReturn().getResponse().getStatus();
+            }));
+        }
+        start.countDown();
+        for (var f : results) org.assertj.core.api.Assertions.assertThat(f.get(30, java.util.concurrent.TimeUnit.SECONDS)).isEqualTo(200);
+        pool.shutdown();
+
+        // 마지막에 이긴 요청 하나의 상태: (알레르기 a + b, 기피 없음) 또는 (알레르기 a, 기피 c). 둘이 섞이지 않는다
+        String res = body(getAs(me, "/api/me/preferences"));
+        java.util.Set<String> allergies = new java.util.HashSet<>(JsonPath.<java.util.List<String>>read(res, "$.allergies[*].name"));
+        java.util.Set<String> avoids = new java.util.HashSet<>(JsonPath.<java.util.List<String>>read(res, "$.avoids[*].name"));
+        boolean first = allergies.equals(java.util.Set.of(a, b)) && avoids.isEmpty();
+        boolean second = allergies.equals(java.util.Set.of(a)) && avoids.equals(java.util.Set.of(c));
+        org.assertj.core.api.Assertions.assertThat(first || second).isTrue();
+    }
+
     private org.springframework.test.web.servlet.ResultActions save(Login who, String allergyIds, String avoidIds)
             throws Exception {
         return putJson(who, "/api/me/preferences", """

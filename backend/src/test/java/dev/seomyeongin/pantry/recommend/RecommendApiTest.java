@@ -207,6 +207,23 @@ class RecommendApiTest extends IntegrationTest {
         assertThat(llm.calls().get(llm.calls().size() - 1).prompt()).doesNotContain("알레르기 재료");
     }
 
+    @Test
+    void 모델이_알레르기_재료를_쓰는_요리를_제안해도_결과에서_뺀다_별칭_포함() throws Exception {
+        Login partner = joinPartner();
+        allergy(partner, ingredientId(me, "계란"));
+        llm.willReturn("""
+                {"dishes":[
+                 {"name":"달걀말이","reason":"별칭으로 적은 알레르기 재료","uses":["달걀","대파"]},
+                 {"name":"계란찜","reason":"사전 이름 그대로","uses":["계란"]},
+                 {"name":"대파전","reason":"안전","uses":["대파","부침가루"]}]}""");
+        long jobId = longAt(postJson(me, "/api/recommendations/ai", "{}"), "$.jobId");
+        worker.drain();
+        getAs(me, "/api/jobs/" + jobId)
+                .andExpect(jsonPath("$.status").value("DONE"))
+                .andExpect(jsonPath("$.result.dishes.length()").value(1))
+                .andExpect(jsonPath("$.result.dishes[0].name").value("대파전"));
+    }
+
     private Login joinPartner() throws Exception {
         Login partner = signupAndLogin("짝꿍");
         String code = com.jayway.jsonpath.JsonPath.read(body(getAs(me, "/api/households/me")), "$.inviteCode");

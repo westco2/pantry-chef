@@ -15,6 +15,13 @@ public interface IngredientPreferenceRepository extends JpaRepository<Ingredient
     @Query(value = "DELETE FROM user_ingredient_preference WHERE user_id = :userId", nativeQuery = true)
     void deleteAllOf(Long userId);
 
+    /**
+     * 같은 사람의 PUT이 동시에 오면 둘 다 먼저 지우고 같은 (사람, 재료)를 넣다가 기본키가 겹쳐 500이 난다.
+     * 사용자 행을 잠가 한 사람의 저장을 한 줄로 세운다 (나중 것이 기다렸다가 이긴다).
+     */
+    @Query(value = "SELECT id FROM app_user WHERE id = :userId FOR UPDATE", nativeQuery = true)
+    Long lockUser(Long userId);
+
     /** [user_id, ingredient_id, canonical_name, kind] 한 사람의 선호. 재료 이름순. */
     @Query(value = """
             SELECT p.user_id, p.ingredient_id, i.canonical_name, p.kind FROM user_ingredient_preference p

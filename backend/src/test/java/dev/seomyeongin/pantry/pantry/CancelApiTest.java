@@ -247,4 +247,75 @@ class CancelApiTest extends IntegrationTest {
         assertThat(statuses.stream().filter(s -> s == 409).count()).isEqualTo(threads - 1);
         assertThat(totalOf("닭고기")).isEqualTo(300); // 200이 아니라 300 → 한 번만 돌아옴
     }
+
+    @Test
+    void 다른_가구의_실제_요리_기록은_취소할_수_없다() throws Exception {
+        addLot(me, ingredientId(me, "돼지고기"), "500", "g", null);
+        long cookLogId = cookJeyuk();
+        Login other = signupAndLogin("남");
+        createHousehold(other, "다른집");
+        postJson(other, "/api/cook-logs/" + cookLogId + "/cancel", "{}").andExpect(status().isNotFound());
+        assertThat(totalOf("돼지고기")).isEqualTo(300);
+        assertThat(jdbc.sql("SELECT canceled_at FROM cook_log WHERE id = :c").param("c", cookLogId)
+                .query(java.sql.Timestamp.class).optional()).isEmpty();
+    }
+
+    /**
+     * 한 묶음의 version 충돌을 DB 트리거로 만든다: 그 묶음의 UPDATE를 건너뛰면 JPA가 영향 행 0개를 보고
+     * 낙관적 락 충돌(409 CONCURRENT_UPDATE)로 처리한다. 앞 묶음은 이미 되돌려졌더라도 전체가 롤백돼야 한다.
+     */
+    @Test
+    void 요리_취소_중_한_묶음이_충돌하면_전부_롤백된다() throws Exception {
+        long pork = ingredientId(me, "돼지고기");
+        addLot(me, pork, "150", "g", today.plusDays(1).toString());
+        long second = addLot(me, pork, "500", "g", today.plusDays(5).toString());
+        long cookLogId = cookJeyuk(); // 150 + 50
+        assertThat(totalOf("돼지고기")).isEqualTo(450);
+
+        jdbc.sql("CREATE OR REPLACE FUNCTION skip_lot_update() RETURNS trigger AS $$ BEGIN RETURN NULL; END $$ LANGUAGE plpgsql").update();
+        jdbc.sql("CREATE TRIGGER skip_lot_update_t BEFORE UPDATE ON pantry_lot FOR EACH ROW WHEN (OLD.id = " + second
+                + ") EXECUTE FUNCTION skip_lot_update()").update();
+        try {
+            postJson(me, "/api/cook-logs/" + cookLogId + "/cancel", "{}").andExpect(status().isConflict())
+                    .andExpect(jsonPath("$.code").value("CONCURRENT_UPDATE"));
+        } finally {
+            jdbc.sql("DROP TRIGGER skip_lot_update_t ON pantry_lot").update();
+        }
+        assertThat(totalOf("돼지고기")).isEqualTo(450); // 먼저 되돌려진 묶음도 그대로
+        assertThat(jdbc.sql("SELECT canceled_at FROM cook_log WHERE id = :c").param("c", cookLogId)
+                .query(java.sql.Timestamp.class).optional()).isEmpty();
+        assertThat(jdbc.sql("SELECT count(*) FROM pantry_event WHERE cook_log_id = :c AND canceled_at IS NOT NULL")
+                .param("c", cookLogId).query(Integer.class).single()).isZero();
+
+        // 충돌이 사라지면 다시 취소할 수 있다
+        postJson(me, "/api/cook-logs/" + cookLogId + "/cancel", "{}").andExpect(status().isOk());
+        assertThat(totalOf("돼지고기")).isEqualTo(650);
+    }
+
+    @Test
+    void 같은_요리를_동시에_취소하면_하나만_성공하고_수량은_한_번만_돌아온다() throws Exception {
+        long pork = ingredientId(me, "돼지고기");
+        addLot(me, pork, "150", "g", today.plusDays(1).toString());
+        addLot(me, pork, "500", "g", today.plusDays(5).toString());
+        long cookLogId = cookJeyuk();
+
+        int threads = 6;
+        ExecutorService pool = Executors.newFixedThreadPool(threads);
+        CountDownLatch start = new CountDownLatch(1);
+        List<Future<Integer>> results = new ArrayList<>();
+        for (int i = 0; i < threads; i++) {
+            results.add(pool.submit(() -> {
+                start.await();
+                return postJson(me, "/api/cook-logs/" + cookLogId + "/cancel", "{}").andReturn().getResponse().getStatus();
+            }));
+        }
+        start.countDown();
+        List<Integer> statuses = new ArrayList<>();
+        for (Future<Integer> f : results) statuses.add(f.get(30, TimeUnit.SECONDS));
+        pool.shutdown();
+
+        assertThat(statuses.stream().filter(s -> s == 200).count()).isEqualTo(1);
+        assertThat(statuses.stream().filter(s -> s == 409).count()).isEqualTo(threads - 1);
+        assertThat(totalOf("돼지고기")).isEqualTo(650); // 한 번만 돌아옴
+    }
 }

@@ -53,6 +53,7 @@ public class PreferenceService {
     /** 내 알레르기 · 기피를 통째로 바꾼다. 한 재료가 양쪽에 있거나 사전에 없는 재료면 400. */
     @Transactional
     public PreferenceView replace(Long userId, List<Long> allergyIds, List<Long> avoidIds) {
+        preferences.lockUser(userId);
         Set<Long> allergy = distinct(allergyIds);
         Set<Long> avoid = distinct(avoidIds);
         if (allergy.stream().anyMatch(avoid::contains)) {
