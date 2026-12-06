@@ -21,7 +21,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 /**
  * 집계는 JPA 엔티티를 거치지 않고 SQL로 한다. 기간은 한국 날짜 기준 [from, to] (to 포함).
- * 모든 쿼리는 household_id로 묶는다.
+ * 모든 쿼리는 household_id로 묶는다. 취소된 기록(canceled_at)은 세지 않는다.
  */
 @Service
 public class StatsService {
@@ -66,7 +66,7 @@ public class StatsService {
                 FROM pantry_event e
                 JOIN pantry_lot l ON l.id = e.lot_id
                 JOIN ingredient i ON i.id = l.ingredient_id
-                WHERE l.household_id = :h AND e.type = 'DISCARD' AND e.created_at >= :start AND e.created_at < :end
+                WHERE l.household_id = :h AND e.type = 'DISCARD' AND e.canceled_at IS NULL AND e.created_at >= :start AND e.created_at < :end
                 GROUP BY i.canonical_name, i.unit_type
                 ORDER BY times DESC, name
                 """).param("h", householdId).param("start", r.start()).param("end", r.end())
@@ -86,11 +86,11 @@ public class StatsService {
         int aiLines = num(rc.get("ai_lines"));
         int edited = num(rc.get("edited"));
 
-        int cooks = jdbc.sql("SELECT count(*) FROM cook_log WHERE household_id = :h AND cooked_at >= :start AND cooked_at < :end")
+        int cooks = jdbc.sql("SELECT count(*) FROM cook_log WHERE household_id = :h AND canceled_at IS NULL AND cooked_at >= :start AND cooked_at < :end")
                 .param("h", householdId).param("start", r.start()).param("end", r.end()).query(Integer.class).single();
         List<RecipeCount> top = jdbc.sql("""
                 SELECT rec.name AS name, count(*) AS times FROM cook_log c JOIN recipe rec ON rec.id = c.recipe_id
-                WHERE c.household_id = :h AND c.cooked_at >= :start AND c.cooked_at < :end
+                WHERE c.household_id = :h AND c.canceled_at IS NULL AND c.cooked_at >= :start AND c.cooked_at < :end
                 GROUP BY rec.name ORDER BY times DESC, name LIMIT 5
                 """).param("h", householdId).param("start", r.start()).param("end", r.end())
                 .query((rs, n) -> new RecipeCount(rs.getString("name"), rs.getInt("times"))).list();

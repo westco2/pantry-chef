@@ -18,6 +18,7 @@ import type {
   CookStep,
   FeedbackView,
   Household,
+  HistoryEntry,
   HouseholdStats,
   Ingredient,
   Job,
@@ -45,6 +46,8 @@ const daysLeft = (date: string | null) => (date ? Math.round((Date.parse(date) -
 type RecipeRow = { name: string; qty: number | null; unit: RecipeUnit | null; optional: boolean; ingredientId: number | null }
 type Recipe = { id: number; name: string; servings: number; cookTimeMin: number | null; difficulty: string | null; model: string | null; createdAt: string; rows: (RecipeRow & { id: number })[]; steps: string[] }
 type LotRow = Lot & { ingredientId: number }
+/** 최근 기록 + 취소할 때 되돌릴 양. cancelable은 보낼 때 계산한다. */
+type HistoryRow = Omit<HistoryEntry, 'cancelable'> & { restore: { lotId: number; amount: number }[] }
 type JobRow = Job & { doneAt: number; dishes?: SuggestedDish[] }
 
 /** 서버를 켤 때마다 새로 만드는 가짜 데이터 */
@@ -134,8 +137,14 @@ function seed() {
       lines: [receiptLine(1, '부침두부 300g', 1, 1580, ingredients[2]!, 300, 'g', 7), receiptLine(2, '양파 3입', 1, 2490, ingredients[4]!, 3, '개', 30)],
     },
   ]
+  const hoursAgo = (h: number) => iso(new Date(Date.now() - h * 3600_000))
+  // 최근 기록 데모: 30시간 전 버림(취소 기한 지남), 2시간 전 요리(취소하면 김치 150g · 계란 1개가 묶음에 돌아온다)
+  const history: HistoryRow[] = [
+    { kind: 'COOK', id: id(), ingredientName: null, qty: null, unit: null, reason: null, recipeName: '김치볶음밥', userName: '짝꿍', at: hoursAgo(2), canceledAt: null, restore: [{ lotId: lots[7]!.id, amount: 150 }, { lotId: lots[1]!.id, amount: 1 }] },
+    { kind: 'DISCARD', id: id(), ingredientName: '양파', qty: 1, unit: '개', reason: '상했어요', recipeName: null, userName: '데모', at: hoursAgo(30), canceledAt: null, restore: [] },
+  ]
   const feedback = new Map<number, Rating | null>([[1, 'LIKE']])
-  return { id, ingredients, lots, recipes, models, household, me, shopping, receipts, feedback, jobs: [] as JobRow[], aiSettings: { RECEIPT_PARSE: 1, RECIPE_GEN: 1 } as Record<keyof AiSettings['models'], number | null>, loggedIn: true }
+  return { id, ingredients, lots, recipes, models, household, me, shopping, receipts, feedback, history, jobs: [] as JobRow[], aiSettings: { RECEIPT_PARSE: 1, RECIPE_GEN: 1 } as Record<keyof AiSettings['models'], number | null>, loggedIn: true }
 }
 
 type State = ReturnType<typeof seed>
@@ -307,13 +316,41 @@ on('POST', '/api/ingredients', ({ s, body }) => {
 })
 
 on('GET', '/api/pantry', ({ s }) => pantry(s))
-on('POST', '/api/pantry/lots/:id/(consume|discard)', ({ s, body }, [lotId]) => {
+on('POST', '/api/pantry/lots/:id/(consume|discard)', ({ s, body, path }, [lotId]) => {
   const l = s.lots.find((x) => x.id === Number(lotId))
   if (!l) throw notFound('재료')
   const qty = typeof body.qty === 'number' ? body.qty : l.qtyRemaining
+  const before = l.qtyRemaining
   l.qtyRemaining = Math.max(0, l.qtyRemaining - qty)
+  const used = before - l.qtyRemaining
+  const discard = path.endsWith('/discard')
+  s.history.unshift({
+    kind: discard ? 'DISCARD' : 'CONSUME', id: s.id(), ingredientName: s.ingredients.find((i) => i.id === l.ingredientId)?.name ?? null,
+    qty: used, unit: l.unit, reason: discard ? ((body.reason as string | null) ?? null) : null, recipeName: null, userName: s.me.displayName,
+    at: iso(new Date()), canceledAt: null, restore: [{ lotId: l.id, amount: used }],
+  })
   return undefined
 })
+
+// 되돌리기: 백엔드 규칙을 단순하게 흉내 (24시간 안 · 한 번만 · 요리에서 나온 사용은 요리 단위)
+const CANCEL_WINDOW = 24 * 3600_000
+const undo = (s: State, kind: 'event' | 'cook', id: string | undefined) => {
+  const h = s.history.find((x) => x.id === Number(id) && (kind === 'cook') === (x.kind === 'COOK'))
+  if (!h) throw notFound('기록')
+  if (h.canceledAt) throw new HttpError(409, 'ALREADY_CANCELED', '이미 취소한 기록이에요')
+  if (Date.now() - Date.parse(h.at) > CANCEL_WINDOW) throw new HttpError(409, 'CANCEL_EXPIRED', '24시간이 지나 취소할 수 없어요')
+  for (const r of h.restore) {
+    const l = s.lots.find((x) => x.id === r.lotId)
+    if (l) l.qtyRemaining += r.amount
+  }
+  h.canceledAt = iso(new Date())
+}
+on('POST', '/api/pantry/events/:id/cancel', ({ s }, [id]) => void undo(s, 'event', id))
+on('POST', '/api/cook-logs/:id/cancel', ({ s }, [id]) => void undo(s, 'cook', id))
+on('GET', '/api/pantry/history', ({ s, query }): HistoryEntry[] =>
+  s.history.slice(0, Math.min(Number(query.get('limit')) || 30, 100)).map(({ restore: _r, ...h }) => ({
+    ...h, cancelable: !h.canceledAt && Date.now() - Date.parse(h.at) <= CANCEL_WINDOW,
+  })))
 
 on('GET', '/api/recipes', ({ s }) => [...s.recipes].reverse().map(({ rows: _r, steps: _s, ...r }) => r))
 on('GET', '/api/recipes/:id', ({ s, query }, [rid]) => {
@@ -349,12 +386,17 @@ on('POST', '/api/recipes/:id/cook', ({ s, body }, [rid]) => {
   if (!r) throw notFound('레시피')
   const steps = cookSteps(s, r, Number(body.servings) || r.servings, (body.skipRowIds as number[]) ?? [])
   let usedUp = 0
+  const cookLogId = s.id()
   for (const t of steps.flatMap((st) => st.takes)) {
     const l = s.lots.find((x) => x.id === t.lotId)!
     l.qtyRemaining -= t.amount
     if (l.qtyRemaining <= 0) usedUp++
   }
-  return { cookLogId: s.id(), ingredientsDeducted: steps.filter((st) => st.kind === 'DEDUCT').length, lotsUsedUp: usedUp, steps }
+  s.history.unshift({
+    kind: 'COOK', id: cookLogId, ingredientName: null, qty: null, unit: null, reason: null, recipeName: r.name, userName: s.me.displayName,
+    at: iso(new Date()), canceledAt: null, restore: steps.flatMap((st) => st.takes).map((t) => ({ lotId: t.lotId, amount: t.amount })),
+  })
+  return { cookLogId, ingredientsDeducted: steps.filter((st) => st.kind === 'DEDUCT').length, lotsUsedUp: usedUp, steps }
 })
 
 on('GET', '/api/recommendations', ({ s }) => recommend(s))

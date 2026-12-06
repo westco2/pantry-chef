@@ -209,3 +209,13 @@ tr:last-child td { border-bottom: none; }
 .discard { margin: 6px 0 8px; color: var(--text); }
 .chip-button { min-height: 36px; padding: 6px 12px; border-radius: 999px; font-size: 0.875rem; font-weight: 600; }
 .chip-button.on { background: var(--bad-soft); border-color: var(--bad); color: var(--bad); }
+
+/* 냉장고: 최근 기록 (되돌리기) */
+.history-row {
+  display: flex; align-items: center; gap: 8px; background: var(--surface);
+  border: 1px solid var(--border); border-radius: var(--radius); padding: 10px 14px; min-height: 52px;
+}
+.history-row > div { min-width: 0; }
+.history-row.canceled { opacity: 0.55; }
+.history-row.canceled b { text-decoration: line-through; }
+.history-expired { font-size: 0.75rem; white-space: nowrap; }

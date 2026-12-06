@@ -334,3 +334,22 @@ export interface CompareResponse {
     accuracy: number | null
   }[]
 }
+
+export type HistoryKind = 'CONSUME' | 'DISCARD' | 'COOK'
+
+/** 냉장고 '최근 기록' 한 줄. COOK은 ingredientName · qty · unit이 null (요리에서 쓴 재료는 따로 나오지 않는다). */
+export interface HistoryEntry {
+  kind: HistoryKind
+  /** CONSUME · DISCARD는 이벤트 id, COOK은 요리 기록 id */
+  id: number
+  ingredientName: string | null
+  qty: number | null
+  unit: Unit | null
+  reason: string | null
+  recipeName: string | null
+  userName: string
+  at: string
+  canceledAt: string | null
+  /** 아직 취소되지 않았고 24시간 안인지 (서버가 계산) */
+  cancelable: boolean
+}

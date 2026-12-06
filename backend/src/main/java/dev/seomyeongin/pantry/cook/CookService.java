@@ -1,5 +1,6 @@
 package dev.seomyeongin.pantry.cook;
 
+import dev.seomyeongin.pantry.common.ApiException;
 import dev.seomyeongin.pantry.common.Quantities;
 import dev.seomyeongin.pantry.cook.CookDtos.CookPreview;
 import dev.seomyeongin.pantry.cook.CookDtos.CookResult;
@@ -69,6 +70,19 @@ public class CookService {
         }
         lots.flush(); // 동시 수정(version 충돌)을 여기서 드러낸다
         return new CookResult(log.getId(), recipe.id(), recipe.servings(), deducted, usedUp, plan.views());
+    }
+
+    /**
+     * 요리를 취소한다: 그 요리가 뺀 모든 묶음 수량을 한 트랜잭션에서 되돌리고 요리 기록도 취소 표시.
+     * 중간에 한 묶음이라도 충돌하면 전체가 롤백된다.
+     */
+    @Transactional
+    public void cancel(Long userId, Long householdId, Long cookLogId) {
+        CookLog log = cookLogs.findByIdAndHouseholdId(cookLogId, householdId)
+                .orElseThrow(() -> ApiException.notFound("COOK_LOG_NOT_FOUND", "요리 기록을 찾을 수 없어요"));
+        pantry.requireCancelable(log.getCanceledAt(), log.getCookedAt());
+        pantry.cancelCookEvents(userId, log.getId());
+        log.cancel(userId, clock.instant());
     }
 
     private record Plan(List<CookPlanner.Step> steps, Map<Long, PantryLot> lots, List<StepView> views) {}

@@ -33,4 +33,16 @@ public final class PantryDtos {
     /** 재료별로 묶은 냉장고 목록 한 줄. */
     public record PantryItem(Long ingredientId, String ingredientName, String category, BigDecimal totalQty,
                              Unit unit, LocalDate nearestExpiresAt, Integer daysLeft, List<LotResponse> lots) {}
+
+    /**
+     * 최근 기록 한 줄. 요리는 한 줄로 묶는다(그 요리에서 나온 사용은 따로 내보내지 않는다).
+     * @param kind          CONSUME · DISCARD · COOK
+     * @param id            CONSUME · DISCARD는 이벤트 id, COOK은 cook_log id (취소 API의 id)
+     * @param ingredientName COOK이면 null
+     * @param qty           COOK이면 null
+     * @param cancelable    아직 취소되지 않았고 24시간 안인지 (서버가 계산)
+     */
+    public record HistoryEntry(String kind, Long id, String ingredientName, BigDecimal qty, Unit unit, String reason,
+                               String recipeName, String userName, java.time.Instant at, java.time.Instant canceledAt,
+                               boolean cancelable) {}
 }

@@ -90,3 +90,10 @@ export function percent(r: number | null | undefined): string {
 export function seconds(ms: number | null | undefined): string {
   return ms == null ? '-' : `${(ms / 1000).toFixed(1)}초`
 }
+
+/** 기록 시각: "12/6 14:05" */
+export function dateTime(iso: string | null | undefined): string {
+  if (!iso) return ''
+  const d = new Date(iso)
+  return `${shortDate(iso)} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
+}
