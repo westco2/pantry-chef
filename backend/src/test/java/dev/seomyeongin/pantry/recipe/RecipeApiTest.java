@@ -196,6 +196,38 @@ class RecipeApiTest extends IntegrationTest {
         lookup(" ", null, false).andExpect(status().isBadRequest());
     }
 
+    @Test
+    void 가구_구성원의_알레르기_기피를_재료_줄과_요약에_붙인다() throws Exception {
+        Login partner = signupAndLogin("짝꿍");
+        String code = JsonPath.read(body(getAs(me, "/api/households/me")), "$.inviteCode");
+        postJson(partner, "/api/households/join", """
+                {"inviteCode":"%s"}""".formatted(code));
+        long recipeId = createRecipe(dish);
+        long pork = ingredientId(me, "돼지고기");
+        long kimchi = ingredientId(me, "김치");
+        putJson(partner, "/api/me/preferences", """
+                {"allergyIds":[%d],"avoidIds":[]}""".formatted(pork)).andExpect(status().isOk());
+        putJson(me, "/api/me/preferences", """
+                {"allergyIds":[],"avoidIds":[%d]}""".formatted(kimchi)).andExpect(status().isOk());
+
+        getAs(me, "/api/recipes/" + recipeId)
+                .andExpect(jsonPath("$.ingredients[0].avoidOf[0]").value("명인"))
+                .andExpect(jsonPath("$.ingredients[0].allergyOf.length()").value(0))
+                .andExpect(jsonPath("$.ingredients[1].allergyOf[0]").value("짝꿍"))
+                .andExpect(jsonPath("$.ingredients[1].avoidOf.length()").value(0))
+                .andExpect(jsonPath("$.ingredients[2].allergyOf.length()").value(0))
+                .andExpect(jsonPath("$.allergyWarnings.length()").value(1))
+                .andExpect(jsonPath("$.allergyWarnings[0].name").value("돼지고기"))
+                .andExpect(jsonPath("$.allergyWarnings[0].who[0]").value("짝꿍"));
+
+        // 다른 가구가 보면 두 사람의 설정은 보이지 않는다
+        Login other = signupAndLogin("남");
+        createHousehold(other, "남의집");
+        getAs(other, "/api/recipes/" + recipeId)
+                .andExpect(jsonPath("$.allergyWarnings.length()").value(0))
+                .andExpect(jsonPath("$.ingredients[0].avoidOf.length()").value(0));
+    }
+
     private long createRecipe(String name) throws Exception {
         long jobId = longAt(lookup(name, null, false).andExpect(status().isAccepted()), "$.jobId");
         worker.drain();

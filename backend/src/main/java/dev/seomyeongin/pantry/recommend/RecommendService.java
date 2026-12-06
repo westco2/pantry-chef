@@ -10,6 +10,7 @@ import dev.seomyeongin.pantry.job.AiJob;
 import dev.seomyeongin.pantry.job.AiJobQueue;
 import dev.seomyeongin.pantry.pantry.PantryDtos.PantryItem;
 import dev.seomyeongin.pantry.pantry.PantryService;
+import dev.seomyeongin.pantry.preference.PreferenceService;
 import dev.seomyeongin.pantry.recipe.FeedbackService;
 import dev.seomyeongin.pantry.recipe.RecipeDtos.RecipeView;
 import dev.seomyeongin.pantry.recipe.RecipeService;
@@ -37,17 +38,19 @@ public class RecommendService {
     private final RecipeService recipes;
     private final FeedbackService feedback;
     private final PantryService pantry;
+    private final PreferenceService preferences;
     private final IngredientService ingredients;
     private final ModelResolver modelResolver;
     private final AiJobQueue queue;
     private final ObjectMapper json;
 
     public RecommendService(RecipeService recipes, FeedbackService feedback, PantryService pantry,
-                            IngredientService ingredients, ModelResolver modelResolver, AiJobQueue queue,
+                            PreferenceService preferences, IngredientService ingredients, ModelResolver modelResolver, AiJobQueue queue,
                             ObjectMapper json) {
         this.recipes = recipes;
         this.feedback = feedback;
         this.pantry = pantry;
+        this.preferences = preferences;
         this.ingredients = ingredients;
         this.modelResolver = modelResolver;
         this.queue = queue;
@@ -57,6 +60,7 @@ public class RecommendService {
     /**
      * 저장된 레시피를 냉장고 기준으로 점수 매겨 높은 순. 부족한 필수 재료가 maxMissing개를 넘거나,
      * 가구에서 누구라도 싫어요한 레시피, 가진 재료를 하나도 안 쓰는 레시피는 뺀다.
+     * 가구 누구라도 알레르기인 재료가 (없어도 되는 재료 포함) 들어 있으면 뺀다. 기피 재료는 빼지 않고 경고와 감점만 한다.
      */
     @Transactional(readOnly = true)
     public RecommendResponse recommend(Long householdId, int maxMissing, int limit) {
@@ -70,10 +74,15 @@ public class RecommendService {
 
         Set<Long> disliked = feedback.dislikedByHousehold(householdId);
         Set<Long> liked = feedback.likedByHousehold(householdId);
-        List<Item> items = recipes.viewLatest(householdId, CANDIDATES).stream()
+        List<Scored> candidates = recipes.viewLatest(householdId, CANDIDATES).stream()
                 .filter(r -> !disliked.contains(r.id()))
-                .map(r -> toItem(r, RecommendScore.score(r.ingredients(), expiringNames), liked.contains(r.id())))
-                .filter(i -> i.missing() <= maxMissing && i.coverage() > 0)
+                .map(r -> new Scored(r, RecommendScore.score(r.ingredients(), expiringNames)))
+                .filter(c -> c.score().missing() <= maxMissing && c.score().coverage() > 0)
+                .toList();
+        // 알레르기로 빠진 수는 다른 조건을 통과해 추천될 뻔한 요리만 센다 (어차피 안 나올 요리까지 세면 안내가 소음이 됨)
+        int excludedForAllergy = (int) candidates.stream().filter(Scored::hasAllergy).count();
+        List<Item> items = candidates.stream().filter(c -> !c.hasAllergy())
+                .map(c -> toItem(c.view(), c.score(), liked.contains(c.view().id())))
                 .sorted(Comparator.comparingDouble(Item::score).reversed().thenComparing(Item::name))
                 .limit(limit)
                 .toList();
@@ -81,7 +90,7 @@ public class RecommendService {
                 .map(e -> new Expiring(e.getKey(), expiringNames.get(e.getKey()), e.getValue()))
                 .sorted(Comparator.comparingInt(Expiring::daysLeft).thenComparing(Expiring::name))
                 .toList();
-        return new RecommendResponse(items, expiring, items.size() < ENOUGH);
+        return new RecommendResponse(items, expiring, items.size() < ENOUGH, excludedForAllergy);
     }
 
     /**
@@ -100,13 +109,21 @@ public class RecommendService {
             return m;
         }).toList();
         List<String> known = recipes.list(null).stream().map(r -> r.name()).toList();
-        String payload = json.writeValueAsString(Map.of("pantry", items, "exclude", known));
+        String payload = json.writeValueAsString(Map.of("pantry", items, "exclude", known,
+                "allergy", preferences.allergyNames(householdId)));
         return queue.enqueue(householdId, userId, AiJob.Type.RECOMMEND, model.getId(), RecommendPrompt.VERSION, payload)
                 .getId();
     }
 
+    /** 알레르기는 선택 재료 줄도 안전 쪽으로 센다. 사전에 연결되지 않은 줄(ingredientId 없음)은 판단할 수 없어 그대로 둔다. */
+    private record Scored(RecipeView view, RecommendScore.Result score) {
+        boolean hasAllergy() {
+            return view.ingredients().stream().anyMatch(l -> !l.allergyOf().isEmpty());
+        }
+    }
+
     private static Item toItem(RecipeView r, RecommendScore.Result s, boolean liked) {
         return new Item(r.id(), r.name(), r.cookTimeMin(), r.difficulty(), s.score(), s.coverage(), s.missing(),
-                s.missingNames(), s.expiringUsed(), s.unknownNames(), liked);
+                s.missingNames(), s.expiringUsed(), s.unknownNames(), liked, s.avoidWarnings());
     }
 }

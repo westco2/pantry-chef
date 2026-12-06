@@ -48,10 +48,13 @@ class RecommendHandler implements AiJobHandler {
         }
         List<String> exclude = new ArrayList<>();
         payload.get("exclude").forEach(n -> exclude.add(n.asString()));
+        // v1 때 등록된 작업에는 allergy가 없다
+        List<String> allergy = new ArrayList<>();
+        if (payload.has("allergy")) payload.get("allergy").forEach(n -> allergy.add(n.asString()));
         String model = models.findById(job.getModelId()).orElseThrow().getName();
 
         LlmResponse res = llm.chat(new LlmRequest(model, RecommendPrompt.SYSTEM,
-                RecommendPrompt.user(String.join("\n", lines), exclude.isEmpty() ? "없음" : String.join(", ", exclude)),
+                RecommendPrompt.user(String.join("\n", lines), exclude.isEmpty() ? "없음" : String.join(", ", exclude), String.join(", ", allergy)),
                 List.of(), RecommendPrompt.SCHEMA));
         RecommendPrompt.Parsed parsed;
         try {

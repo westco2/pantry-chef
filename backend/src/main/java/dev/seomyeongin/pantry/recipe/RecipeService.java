@@ -12,11 +12,14 @@ import dev.seomyeongin.pantry.ingredient.IngredientService;
 import dev.seomyeongin.pantry.job.AiJob;
 import dev.seomyeongin.pantry.job.AiJobQueue;
 import dev.seomyeongin.pantry.pantry.PantryService;
+import dev.seomyeongin.pantry.preference.PreferenceDtos.HouseholdPreferences;
+import dev.seomyeongin.pantry.preference.PreferenceService;
 import dev.seomyeongin.pantry.recipe.RecipeDtos.IngredientLine;
 import dev.seomyeongin.pantry.recipe.RecipeDtos.LookupResponse;
 import dev.seomyeongin.pantry.recipe.RecipeDtos.RecipeSummary;
 import dev.seomyeongin.pantry.recipe.RecipeDtos.RecipeView;
 import dev.seomyeongin.pantry.recipe.RecipeDtos.Summary;
+import dev.seomyeongin.pantry.recipe.RecipeDtos.Warning;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.List;
@@ -39,17 +42,19 @@ public class RecipeService {
     private final AiModelRepository models;
     private final IngredientService ingredients;
     private final PantryService pantry;
+    private final PreferenceService preferences;
     private final ObjectMapper json;
 
     public RecipeService(RecipeRepository recipes, AiJobQueue queue, ModelResolver modelResolver,
                          AiModelRepository models, IngredientService ingredients, PantryService pantry,
-                         ObjectMapper json) {
+                         PreferenceService preferences, ObjectMapper json) {
         this.recipes = recipes;
         this.queue = queue;
         this.modelResolver = modelResolver;
         this.models = models;
         this.ingredients = ingredients;
         this.pantry = pantry;
+        this.preferences = preferences;
         this.json = json;
     }
 
@@ -104,7 +109,9 @@ public class RecipeService {
         Map<Long, Ingredient> ings = ingredients.getAll(list.stream().flatMap(r -> r.getIngredients().stream())
                 .map(RecipeIngredient::getIngredientId).filter(Objects::nonNull).collect(Collectors.toSet()));
         Map<Long, String> modelNames = models.findAll().stream().collect(Collectors.toMap(AiModel::getId, AiModel::getName));
-        return list.stream().map(r -> toView(r, r.getServings(), totals, ings, modelNames.get(r.getModelId()))).toList();
+        HouseholdPreferences prefs = preferences.ofHousehold(householdId);
+        return list.stream().map(r -> toView(r, r.getServings(), totals, ings, prefs, modelNames.get(r.getModelId())))
+                .toList();
     }
 
     /** "확인 필요" 재료를 사전의 재료와 연결한다. 이름이 사전에 없었다면 별칭으로 배워 다음 레시피부터 바로 연결. */
@@ -130,11 +137,11 @@ public class RecipeService {
         Map<Long, Ingredient> ings = ingredients.getAll(r.getIngredients().stream()
                 .map(RecipeIngredient::getIngredientId).filter(Objects::nonNull).collect(Collectors.toSet()));
         String model = r.getModelId() == null ? null : models.findById(r.getModelId()).map(AiModel::getName).orElse(null);
-        return toView(r, servings, totals, ings, model);
+        return toView(r, servings, totals, ings, preferences.ofHousehold(householdId), model);
     }
 
     private RecipeView toView(Recipe r, int servings, Map<Long, BigDecimal> totals, Map<Long, Ingredient> ings,
-                              String model) {
+                              HouseholdPreferences prefs, String model) {
         BigDecimal scale = BigDecimal.valueOf(servings).divide(BigDecimal.valueOf(r.getServings()), 6, RoundingMode.HALF_UP);
 
         List<IngredientLine> lines = r.getIngredients().stream().map(ri -> {
@@ -145,14 +152,14 @@ public class RecipeService {
             return new IngredientLine(ri.getId(), ri.getName(), scaledQty, ri.getUnit(), ri.isOptional(),
                     ri.getIngredientId(), ing == null ? null : ing.getCanonicalName(),
                     ing == null ? null : ing.getUnitType().baseUnit(), a.status(), clean(a.need()), clean(a.have()),
-                    clean(a.short_()));
+                    clean(a.short_()), prefs.allergyOf(ri.getIngredientId()), prefs.avoidOf(ri.getIngredientId()));
         }).toList();
 
         Summary summary = new Summary(count(lines, Availability.HAVE), count(lines, Availability.SHORT),
                 count(lines, Availability.MISSING), count(lines, Availability.UNKNOWN));
         List<String> steps = json.readValue(r.getSteps(), new TypeReference<List<String>>() {});
         return new RecipeView(r.getId(), r.getName(), servings, r.getServings(), r.getCookTimeMin(), r.getDifficulty(),
-                model, r.getCreatedAt(), lines, steps, summary);
+                model, r.getCreatedAt(), lines, steps, summary, Warning.of(lines, IngredientLine::allergyOf));
     }
 
     /** 다른 기능(장보기)에서 레시피 이름만 필요할 때. */
