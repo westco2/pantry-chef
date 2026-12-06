@@ -97,7 +97,8 @@ pantry_lot           id PK, household_id FK, ingredient_id FK, created_by_user_i
                      version                                -- 낙관적 락
                      INDEX (household_id, status, expires_at)
 pantry_event         id PK, lot_id FK, user_id FK, type ENUM(ADD, CONSUME, DISCARD, ADJUST),
-                     qty_delta, cook_log_id FK NULL, reason, created_at
+                     qty_delta, cook_log_id FK NULL, reason, created_at,
+                     canceled_at NULL, canceled_by_user_id FK NULL     -- 되돌림 (V7)
 
 ── 레시피 ─────────────────────────────────────────────
 recipe               id PK, name, name_normalized, servings, cook_time_min, difficulty,
@@ -108,7 +109,8 @@ recipe_ingredient    id PK, recipe_id FK, position, name,        -- name: AI가 
                      qty NULL, unit (g · kg · ml · l · 개 · 큰술 · 작은술 · 컵 · 약간), optional
 recipe_feedback      user_id FK, recipe_id FK, rating ENUM(LIKE, DISLIKE), created_at
                      PK(user_id, recipe_id)
-cook_log             id PK, household_id FK, user_id FK, recipe_id FK, servings, cooked_at
+cook_log             id PK, household_id FK, user_id FK, recipe_id FK, servings, cooked_at,
+                     canceled_at NULL, canceled_by_user_id FK NULL     -- 되돌림 (V7)
 
 ── 장보기 ─────────────────────────────────────────────
 shopping_item        id PK, household_id FK, created_by_user_id FK, name, ingredient_id FK NULL,
@@ -140,6 +142,7 @@ ai_job               id PK, household_id FK, user_id FK,
 - **AI가 읽은 줄은 지우지 않는다**: 잘못 읽은 줄은 "빼기"(`excluded`)로만. 지우면 인식 정확도를 셀 수 없다. 사용자가 직접 추가한 줄만 지울 수 있다.
 - **레시피와 냉장고 비교**: 재료마다 필요한 양(인분 반영)을 기본 단위로 바꿔 냉장고 합계와 비교한다. 큰술 · 작은술 · 컵은 부피로 세는 재료(간장)만 ml로 바꾸고, 무게로 세는 재료(고추장 1큰술)와 "약간"은 **있는지만** 본다. 밀도를 지어내 g으로 바꾸지 않는다.
 - **장보기 합치기**: 같은 재료의 체크 안 한 줄이 있으면 새 줄 대신 양을 더한다(0.5kg + 200g → 700g). 영수증을 확정하면 산 재료의 줄은 자동으로 체크된다.
+- **되돌리기**: 잘못 누른 사용 · 버리기 · 요리하기를 **기록 시각으로부터 24시간 안에** 취소한다. 기록은 지우지 않고 `canceled_at`만 채운다(통계가 취소된 것을 빼고 센다). 묶음에는 그 양을 되돌리고, 다 쓰거나 버려 닫혔던 묶음은 `ACTIVE` · `closed_at NULL`로 연다. 직접 사용 · 버림은 이벤트 단위(`/api/pantry/events/{id}/cancel`), 요리에서 나온 사용은 **요리 단위로만**(`/api/cook-logs/{id}/cancel`, 개별 취소는 400 `USE_COOK_CANCEL`) — 일부만 되돌리면 "요리했는데 재료가 덜 빠진" 상태가 생긴다. 요리 취소는 한 트랜잭션이라 전부 아니면 전무. ADD · ADJUST는 취소할 수 없다(400 `CANCEL_NOT_ALLOWED`). 이미 취소 409 `ALREADY_CANCELED`, 24시간 지남 409 `CANCEL_EXPIRED`. 같은 기록을 동시에 취소하면 기록 행 잠금으로 줄을 세워 하나만 성공하고 나머지는 `ALREADY_CANCELED`(테스트: 6번 동시 취소 → 200 한 번, 409 다섯 번, 수량은 한 번만 복구). 묶음은 기존처럼 `version`으로 막는다. 보정(ADJUST)은 `qty_initial` 위로 올릴 수 있어서 취소 뒤 남은 양이 `qty_initial`을 넘을 수 있는데, 취소는 기록의 정확한 역연산이어야 하므로 **자르지 않고 그대로** 되돌린다(보정이 이미 허용한 값이고, 잘라내면 사용 → 취소 뒤 양이 달라진다).
 - **취향 합치기**: 추천 시 두 사람의 알레르기 · 기피 재료는 합집합으로 제외, 한 명이라도 싫어요한 레시피는 제외.
 
 ## 5. API
@@ -191,6 +194,8 @@ ai_job               id PK, household_id FK, user_id FK,
 | POST   | `/api/pantry/lots/{id}/consume`          | `{qty, unit}` 사용. 단위 종류가 다르면 400          |
 | POST   | `/api/pantry/lots/{id}/discard`          | `{qty, reason}` 버림                               |
 | PATCH  | `/api/pantry/lots/{id}`                  | 수량 · 유통기한 보정                                |
+| POST   | `/api/pantry/events/{id}/cancel`         | 직접 사용 · 버림 취소 (24시간 안, 요리에서 나온 사용은 400 `USE_COOK_CANCEL`) |
+| GET    | `/api/pantry/history?limit=30`           | 최근 사용 · 버림 · 요리 (최신순, 최대 100). 요리는 한 줄. `cancelable`은 서버가 계산 |
 | GET    | `/api/stats?from=&to=`                   | 버린 비율 · 버린 재료, 영수증 고친 비율, 요리 횟수 (기본 최근 30일) |
 
 ### 추천 · 레시피
@@ -206,6 +211,7 @@ ai_job               id PK, household_id FK, user_id FK,
 | GET · PUT | `/api/recipes/{id}/feedback`             | `{rating: LIKE · DISLIKE · null}` 내 평가와 가구 구성원 평가       |
 | GET    | `/api/recipes/{id}/cook-preview?servings=&skip=` | 어떤 묶음에서 얼마를 뺄지 미리 보기 (실제 차감과 같은 계산)   |
 | POST   | `/api/recipes/{id}/cook`                    | `{servings, skipRowIds}` → cook_log, CONSUME 이벤트 (임박 묶음부터) |
+| POST   | `/api/cook-logs/{id}/cancel`                | 요리 되돌리기: 그 요리의 모든 CONSUME을 한 트랜잭션에서 복구 (24시간 안) |
 
 ### 장보기 · AI · 작업
 
@@ -375,3 +381,7 @@ score = 0.6 × 필수 재료 보유율            ("있음"만 보유. 모자람
 | 2026-11-19 | 워커 기본 2, 다른 모델 작업은 혼자만         | 두 사람이 동시에 요청해도 둘 다 바로 시작(약 20초). 다른 모델이 같이 돌면 기본 모델이 내려감 |
 | 2026-11-19 | Ollama 하나로 합침 (NUM_PARALLEL 3, CONTEXT 32,768) | 두 서버가 각자 모델을 올려 메모리가 두 배가 될 수 있었음. 같은 모델을 쓰는 다른 앱과 공유 |
 | 2026-12-06 | 화면 확인용 가짜 API (`npm run dev:mock`, `frontend/mock/api.ts`) | 개발 서버의 /api는 실제 냉장고 데이터로 감. 자동으로 눌러 보는 시험(AI 오피스의 수정 전/후 캡처)이 실제 데이터를 바꾸거나 캡처에 찍히지 않게, 같은 모양의 응답을 메모리의 데모 데이터로. 응답 타입은 `src/api/types.ts`를 그대로 써서 어긋나면 타입 검사가 잡음. 켤 때마다 같은 데이터로 시작해 전/후가 같은 조건. 백엔드까지 이어진 동작은 백엔드 테스트가 맡음 |
+| 2026-12-06 | 되돌리기는 삭제가 아니라 `canceled_at` 표시, 24시간 안만 | "기록은 지우지 않는다" 원칙(통계 · 감사). 오래된 기록까지 바꾸면 지난 통계가 뒤늦게 흔들림. 잘못 누른 건 보통 바로 알아챔 |
+| 2026-12-06 | 요리에서 나온 사용은 요리 단위로만 취소 | 일부만 되돌리면 요리 기록과 차감이 어긋남. 요리 취소는 한 트랜잭션(전부 아니면 전무) |
+| 2026-12-06 | 같은 기록의 동시 취소는 행 잠금, 묶음은 기존 `version` | 두 사람이 같은 기록을 눌러도 수량이 두 번 돌아오지 않게. 늦은 쪽은 409 `ALREADY_CANCELED` |
+| 2026-12-06 | 취소 뒤 남은 양이 `qty_initial`을 넘어도 자르지 않음 | 보정(ADJUST)이 이미 `qty_initial` 위로 올릴 수 있음. 취소는 정확한 역연산 |
