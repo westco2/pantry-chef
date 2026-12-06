@@ -58,6 +58,8 @@ function LotForm({
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["pantry"] });
       void queryClient.invalidateQueries({ queryKey: ["stats"] });
+      // 방금 한 일이 '최근 기록'에 바로 보여야 취소할 수 있다
+      void queryClient.invalidateQueries({ queryKey: ["history"] });
       onDone();
     },
   });
