@@ -7,13 +7,16 @@ import java.util.Map;
 final class RecommendPrompt {
     private RecommendPrompt() {}
 
-    static final String VERSION = "recommend-v1";
+    static final String VERSION = "recommend-v2";
 
     static final String SYSTEM = """
             너는 한국 가정식 요리사다. 냉장고에 있는 재료로 집에서 만들 수 있는 요리를 고른다.
             반드시 주어진 JSON 형식으로만 답한다.""";
 
-    static String user(String pantryLines, String exclude) {
+    /** allergy: 같이 사는 사람의 알레르기 재료 이름 (없으면 빈 문자열) */
+    static String user(String pantryLines, String exclude, String allergy) {
+        String allergyLine = allergy.isEmpty() ? ""
+                : "\n- 알레르기 재료: " + allergy + ". 이 재료가 조금이라도 들어가는 요리는 제안하지 말 것.";
         return """
                 냉장고 재료 (D-숫자는 유통기한까지 남은 날):
                 %s
@@ -22,7 +25,7 @@ final class RecommendPrompt {
                 - 유통기한이 3일 이하로 남은 재료를 쓰는 요리를 먼저.
                 - 냉장고에 없는 재료는 요리마다 2개 이하 (소금 · 간장 같은 기본 양념은 빼고 센다).
                 - 이미 아는 요리는 빼기: %s
-                - name: 요리 이름. reason: 고른 이유 한 문장. uses: 이 요리에 쓰는 냉장고 재료 이름.""".formatted(pantryLines, exclude);
+                - name: 요리 이름. reason: 고른 이유 한 문장. uses: 이 요리에 쓰는 냉장고 재료 이름.%s""".formatted(pantryLines, exclude, allergyLine);
     }
 
     static final Map<String, Object> SCHEMA = Map.of(

@@ -129,6 +129,18 @@ public class PantryLot {
         return discarded;
     }
 
+    /**
+     * 사용 · 버림을 취소해 그 양을 돌려놓는다. 다 쓰거나 버려 닫혔던 묶음은 다시 ACTIVE.
+     * 보정(adjust)은 qty_initial을 넘겨 올릴 수 있어서 합이 qty_initial을 넘어도 막지 않는다
+     * (취소는 기록의 정확한 역연산이어야 하므로 자르지 않는다).
+     */
+    public void restore(BigDecimal amount) {
+        requirePositive(amount);
+        qtyRemaining = qtyRemaining.add(amount);
+        status = Status.ACTIVE;
+        closedAt = null;
+    }
+
     /** 실제 남은 양 · 유통기한으로 보정. 바뀐 수량(새 값 − 이전 값)을 돌려준다. */
     public BigDecimal adjust(BigDecimal newRemaining, LocalDate newExpiresAt, Instant now) {
         requireActive();

@@ -2,8 +2,8 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link } from "react-router";
 import { api, errorMessage } from "../api/client";
-import type { Lot, PantryItem, Unit } from "../api/types";
-import { amount, daysLeftLabel, daysLeftTone, shortDate } from "../lib/format";
+import type { HistoryEntry, Lot, PantryItem, Unit } from "../api/types";
+import { amount, dateTime, daysLeftLabel, daysLeftTone, shortDate } from "../lib/format";
 
 const REASONS = ["유통기한 지남", "상했어요", "남아서", "맛이 없어요"];
 
@@ -58,6 +58,8 @@ function LotForm({
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["pantry"] });
       void queryClient.invalidateQueries({ queryKey: ["stats"] });
+      // 방금 한 일이 '최근 기록'에 바로 보여야 취소할 수 있다
+      void queryClient.invalidateQueries({ queryKey: ["history"] });
       onDone();
     },
   });
@@ -158,6 +160,78 @@ function LotForm({
         </button>
       </div>
     </form>
+  );
+}
+
+function historyTitle(h: HistoryEntry): string {
+  if (h.kind === "COOK") return `${h.recipeName} 요리`;
+  return `${h.ingredientName} ${amount(h.qty, h.unit)} ${h.kind === "CONSUME" ? "사용" : "버림"}`;
+}
+
+/** 최근 사용 · 버림 · 요리. 잘못 눌렀다면 24시간 안에는 바로 취소한다 (기록은 지워지지 않고 '취소됨'으로 남는다).
+ * 요리에서 나온 사용은 요리 한 줄로만 보이고, 취소도 요리 단위로 한다. */
+function HistorySection() {
+  const queryClient = useQueryClient();
+  const history = useQuery({
+    queryKey: ["history"],
+    queryFn: () => api.get<HistoryEntry[]>("/api/pantry/history"),
+  });
+  const cancel = useMutation({
+    mutationFn: (h: HistoryEntry) =>
+      api.post(
+        h.kind === "COOK"
+          ? `/api/cook-logs/${h.id}/cancel`
+          : `/api/pantry/events/${h.id}/cancel`,
+      ),
+    onSettled: () => {
+      for (const key of ["pantry", "history", "stats", "recommendations", "recipe"]) {
+        void queryClient.invalidateQueries({ queryKey: [key] });
+      }
+    },
+  });
+
+  return (
+    <section className="stack">
+      <h2>최근 기록</h2>
+      {history.error && <p className="error">{errorMessage(history.error)}</p>}
+      {cancel.error && <p className="error small">{errorMessage(cancel.error)}</p>}
+      {history.data?.length === 0 && (
+        <p className="muted small">아직 기록이 없어요.</p>
+      )}
+      <ul className="list">
+        {history.data?.map((h) => (
+          <li
+            key={`${h.kind}-${h.id}`}
+            className={"history-row" + (h.canceledAt ? " canceled" : "")}
+          >
+            <div className="grow">
+              <b>{historyTitle(h)}</b>
+              {h.reason && h.kind === "DISCARD" && (
+                <span className="muted small"> ({h.reason})</span>
+              )}
+              <div className="muted small">
+                {h.userName} · {dateTime(h.at)}
+              </div>
+            </div>
+            {h.canceledAt ? (
+              <span className="chip">취소됨</span>
+            ) : h.cancelable ? (
+              <button
+                type="button"
+                className="ghost lot-action"
+                aria-label={`${historyTitle(h)} 취소`}
+                disabled={cancel.isPending}
+                onClick={() => cancel.mutate(h)}
+              >
+                취소
+              </button>
+            ) : (
+              <span className="muted history-expired">24시간 지남</span>
+            )}
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 
@@ -262,6 +336,7 @@ export function PantryPage() {
           </li>
         ))}
       </ul>
+      <HistorySection />
     </>
   );
 }

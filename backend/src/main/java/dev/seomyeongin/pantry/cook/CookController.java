@@ -34,6 +34,12 @@ public class CookController {
         return cook.preview(households.requireHouseholdId(me.id()), id, servings, skip);
     }
 
+    /** 잘못 누른 요리하기를 24시간 안에 되돌린다. */
+    @PostMapping("/api/cook-logs/{id}/cancel")
+    void cancel(@AuthenticationPrincipal AppUserPrincipal me, @PathVariable Long id) {
+        cook.cancel(me.id(), households.requireHouseholdId(me.id()), id);
+    }
+
     @PostMapping("/api/recipes/{id}/cook")
     CookResult cook(@AuthenticationPrincipal AppUserPrincipal me, @PathVariable Long id,
                     @Valid @RequestBody(required = false) CookRequest req) {

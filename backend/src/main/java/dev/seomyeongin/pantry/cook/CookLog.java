@@ -32,6 +32,13 @@ public class CookLog {
     @Column(name = "cooked_at", nullable = false, updatable = false)
     private Instant cookedAt;
 
+    /** 되돌린 시각. NULL이면 유효한 기록. */
+    @Column(name = "canceled_at")
+    private Instant canceledAt;
+
+    @Column(name = "canceled_by_user_id")
+    private Long canceledByUserId;
+
     protected CookLog() {}
 
     CookLog(Long householdId, Long userId, Long recipeId, int servings, Instant now) {
@@ -42,5 +49,12 @@ public class CookLog {
         this.cookedAt = now;
     }
 
+    public void cancel(Long userId, Instant now) {
+        canceledAt = now;
+        canceledByUserId = userId;
+    }
+
     public Long getId() { return id; }
+    public Instant getCookedAt() { return cookedAt; }
+    public Instant getCanceledAt() { return canceledAt; }
 }

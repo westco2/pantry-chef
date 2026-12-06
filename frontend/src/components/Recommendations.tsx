@@ -18,7 +18,7 @@ export function Recommendations() {
 
   if (rec.isPending) return null
   if (rec.error) return <p className="error small">{errorMessage(rec.error)}</p>
-  const { items, expiringSoon, needMore } = rec.data
+  const { items, expiringSoon, needMore, excludedForAllergy } = rec.data
 
   return (
     <section className="stack">
@@ -33,6 +33,7 @@ export function Recommendations() {
           ))}
         </p>
       )}
+      {excludedForAllergy > 0 && <p className="small muted">알레르기 재료가 있어 뺀 요리 {excludedForAllergy}개</p>}
       {items.length === 0 && <p className="muted small">가진 재료로 만들 수 있는 저장된 레시피가 아직 없어요.</p>}
       <ul className="list">
         {items.map((i) => (
@@ -47,6 +48,11 @@ export function Recommendations() {
                 </span>
                 {i.unknownNames.length > 0 && (
                   <span className="small block muted">확인 필요: {i.unknownNames.join(', ')}</span>
+                )}
+                {i.avoidWarnings.length > 0 && (
+                  <span className="small block warn-text">
+                    {`기피: ${i.avoidWarnings.map((w) => `${w.name} (${w.who.join(', ')})`).join(', ')}`}
+                  </span>
                 )}
                 {i.expiringUsed.length > 0 && (
                   <span className="small block warn-text">{i.expiringUsed.join(', ')} 먼저 쓰기 좋아요</span>

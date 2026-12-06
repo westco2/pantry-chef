@@ -45,6 +45,13 @@ public class PantryEvent {
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
+    /** 되돌린 시각. NULL이면 유효한 기록. 지우지 않고 표시만 한다. */
+    @Column(name = "canceled_at")
+    private Instant canceledAt;
+
+    @Column(name = "canceled_by_user_id")
+    private Long canceledByUserId;
+
     protected PantryEvent() {}
 
     public PantryEvent(Long lotId, Long userId, Type type, BigDecimal qtyDelta, String reason, Instant createdAt) {
@@ -62,6 +69,16 @@ public class PantryEvent {
         return e;
     }
 
+    public void cancel(Long userId, Instant now) {
+        canceledAt = now;
+        canceledByUserId = userId;
+    }
+
+    public Long getId() { return id; }
+    public Long getLotId() { return lotId; }
+    public Long getCookLogId() { return cookLogId; }
+    public Instant getCreatedAt() { return createdAt; }
+    public Instant getCanceledAt() { return canceledAt; }
     public Type getType() { return type; }
     public BigDecimal getQtyDelta() { return qtyDelta; }
 }

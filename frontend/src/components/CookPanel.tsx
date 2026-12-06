@@ -20,7 +20,7 @@ export function CookPanel({ recipeId, servings, onClose }: { recipeId: number; s
   const cook = useMutation({
     mutationFn: () => api.post<CookResult>(`/api/recipes/${recipeId}/cook`, { servings, skipRowIds: skip }),
     onSuccess: () => {
-      for (const key of ['pantry', 'recipe', 'recommendations']) void queryClient.invalidateQueries({ queryKey: [key] })
+      for (const key of ['pantry', 'recipe', 'recommendations', 'history', 'stats']) void queryClient.invalidateQueries({ queryKey: [key] })
     },
   })
 

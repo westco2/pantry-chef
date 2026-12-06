@@ -18,13 +18,18 @@ import type {
   CookStep,
   FeedbackView,
   Household,
+  HistoryEntry,
   HouseholdStats,
   Ingredient,
+  IngredientRef,
   Job,
   Lot,
   Me,
+  MemberPreferences,
   ModelStats,
   PantryItem,
+  PreferenceWarning,
+  Preferences,
   Rating,
   Receipt,
   ReceiptLine,
@@ -45,6 +50,9 @@ const daysLeft = (date: string | null) => (date ? Math.round((Date.parse(date) -
 type RecipeRow = { name: string; qty: number | null; unit: RecipeUnit | null; optional: boolean; ingredientId: number | null }
 type Recipe = { id: number; name: string; servings: number; cookTimeMin: number | null; difficulty: string | null; model: string | null; createdAt: string; rows: (RecipeRow & { id: number })[]; steps: string[] }
 type LotRow = Lot & { ingredientId: number }
+/** 최근 기록 + 취소할 때 되돌릴 양. cancelable은 보낼 때 계산한다. */
+type HistoryRow = Omit<HistoryEntry, 'cancelable'> & { restore: { lotId: number; amount: number }[] }
+type PrefRow = { userId: number; ingredientId: number; kind: 'ALLERGY' | 'AVOID' }
 type JobRow = Job & { doneAt: number; dishes?: SuggestedDish[] }
 
 /** 서버를 켤 때마다 새로 만드는 가짜 데이터 */
@@ -134,8 +142,16 @@ function seed() {
       lines: [receiptLine(1, '부침두부 300g', 1, 1580, ingredients[2]!, 300, 'g', 7), receiptLine(2, '양파 3입', 1, 2490, ingredients[4]!, 3, '개', 30)],
     },
   ]
+  const hoursAgo = (h: number) => iso(new Date(Date.now() - h * 3600_000))
+  // 최근 기록 데모: 30시간 전 버림(취소 기한 지남), 2시간 전 요리(취소하면 김치 150g · 계란 1개가 묶음에 돌아온다)
+  const history: HistoryRow[] = [
+    { kind: 'COOK', id: id(), ingredientName: null, qty: null, unit: null, reason: null, recipeName: '김치볶음밥', userName: '짝꿍', at: hoursAgo(2), canceledAt: null, restore: [{ lotId: lots[7]!.id, amount: 150 }, { lotId: lots[1]!.id, amount: 1 }] },
+    { kind: 'DISCARD', id: id(), ingredientName: '양파', qty: 1, unit: '개', reason: '상했어요', recipeName: null, userName: '데모', at: hoursAgo(30), canceledAt: null, restore: [] },
+  ]
   const feedback = new Map<number, Rating | null>([[1, 'LIKE']])
-  return { id, ingredients, lots, recipes, models, household, me, shopping, receipts, feedback, jobs: [] as JobRow[], aiSettings: { RECEIPT_PARSE: 1, RECIPE_GEN: 1 } as Record<keyof AiSettings['models'], number | null>, loggedIn: true }
+  // 알레르기 · 기피 데모: 데모(나)는 애호박 기피, 짝꿍은 돼지고기 알레르기
+  const prefs: PrefRow[] = [{ userId: 1, ingredientId: 6, kind: 'AVOID' }, { userId: 2, ingredientId: 7, kind: 'ALLERGY' }]
+  return { id, ingredients, lots, recipes, models, household, me, shopping, receipts, feedback, prefs, history, jobs: [] as JobRow[], aiSettings: { RECEIPT_PARSE: 1, RECIPE_GEN: 1 } as Record<keyof AiSettings['models'], number | null>, loggedIn: true }
 }
 
 type State = ReturnType<typeof seed>
@@ -161,6 +177,19 @@ function pantry(s: State): PantryItem[] {
 }
 const have = (s: State, ingredientId: number) => s.lots.filter((l) => l.ingredientId === ingredientId).reduce((n, l) => n + l.qtyRemaining, 0)
 
+/** 가구 구성원 중 이 재료를 알레르기 · 기피로 둔 사람 이름 (가입 순) */
+const whoHas = (s: State, ingredientId: number | null, kind: PrefRow['kind']): string[] =>
+  ingredientId === null ? [] : s.household.members.filter((m) => s.prefs.some((p) => p.userId === m.userId && p.ingredientId === ingredientId && p.kind === kind)).map((m) => m.displayName)
+/** 같은 재료가 여러 줄이어도 하나로 합친다 (백엔드 Warning.of와 같은 규칙) */
+const warnings = (lines: RecipeIngredientLine[], who: (l: RecipeIngredientLine) => string[]): PreferenceWarning[] => {
+  const byIngredient = new Map<number, PreferenceWarning>()
+  for (const l of lines) if (l.ingredientId !== null && who(l).length > 0 && !byIngredient.has(l.ingredientId)) byIngredient.set(l.ingredientId, { name: l.ingredientName ?? l.name, who: who(l) })
+  return [...byIngredient.values()]
+}
+const prefRefs = (s: State, userId: number, kind: PrefRow['kind']): IngredientRef[] =>
+  s.prefs.filter((p) => p.userId === userId && p.kind === kind).map((p) => ({ ingredientId: p.ingredientId, name: s.ingredients.find((i) => i.id === p.ingredientId)!.name }))
+const prefsOf = (s: State, userId: number): Preferences => ({ allergies: prefRefs(s, userId, 'ALLERGY'), avoids: prefRefs(s, userId, 'AVOID') })
+
 function recipeView(s: State, r: Recipe, servings = r.servings): RecipeView {
   const k = servings / r.servings
   const ingredients: RecipeIngredientLine[] = r.rows.map((row) => {
@@ -172,12 +201,14 @@ function recipeView(s: State, r: Recipe, servings = r.servings): RecipeView {
     return {
       id: row.id, name: row.name, qty: needQty, unit: row.unit, optional: row.optional, ingredientId: ing?.id ?? null, ingredientName: ing?.name ?? null,
       baseUnit: ing?.baseUnit ?? null, status, needQty: ing ? needQty : null, haveQty, shortQty: status === 'SHORT' && needQty !== null && haveQty !== null ? needQty - haveQty : null,
+      allergyOf: whoHas(s, ing?.id ?? null, 'ALLERGY'), avoidOf: whoHas(s, ing?.id ?? null, 'AVOID'),
     }
   })
   const count = (st: Availability) => ingredients.filter((i) => i.status === st).length
   return {
     id: r.id, name: r.name, servings, baseServings: r.servings, cookTimeMin: r.cookTimeMin, difficulty: r.difficulty, model: r.model, createdAt: r.createdAt,
     ingredients, steps: r.steps, summary: { have: count('HAVE'), shortage: count('SHORT'), missing: count('MISSING'), unknown: count('UNKNOWN') },
+    allergyWarnings: warnings(ingredients, (l) => l.allergyOf),
   }
 }
 
@@ -199,22 +230,29 @@ function cookSteps(s: State, r: Recipe, servings: number, skip: number[]): CookS
 }
 
 function recommend(s: State): RecommendResponse {
-  const items = s.recipes
-    .map((r) => {
-      const v = recipeView(s, r)
+  // 알레르기: 가구 누구라도 알레르기인 재료가 (없어도 되는 재료 포함) 든 요리는 뺀다. 기피는 남기고 경고 + 0.1 감점
+  const views = s.recipes.map((r) => ({ r, v: recipeView(s, r) }))
+  const candidates = views.filter(({ r }) => s.feedback.get(r.id) !== 'DISLIKE')
+  const items = candidates
+    .map(({ r, v }) => {
+      const avoidWarnings = warnings(v.ingredients, (l) => l.avoidOf)
       const known = v.ingredients.filter((i) => i.status !== 'UNKNOWN' && !i.optional)
       const ok = known.filter((i) => i.status === 'HAVE')
       const expiring = known.filter((i) => i.ingredientId && (pantry(s).find((p) => p.ingredientId === i.ingredientId)?.daysLeft ?? 99) <= 3)
       const coverage = known.length ? ok.length / known.length : 0
       return {
-        recipeId: r.id, name: r.name, cookTimeMin: r.cookTimeMin, difficulty: r.difficulty, score: Math.round((coverage + expiring.length * 0.1) * 100) / 100, coverage,
+        recipeId: r.id, name: r.name, cookTimeMin: r.cookTimeMin, difficulty: r.difficulty, score: Math.round((coverage + expiring.length * 0.1 - avoidWarnings.length * 0.1) * 100) / 100, coverage,
         missing: known.length - ok.length, missingNames: known.filter((i) => i.status !== 'HAVE').map((i) => i.name), expiringUsed: expiring.map((i) => i.name),
-        unknownNames: v.ingredients.filter((i) => i.status === 'UNKNOWN').map((i) => i.name), liked: s.feedback.get(r.id) === 'LIKE',
+        unknownNames: v.ingredients.filter((i) => i.status === 'UNKNOWN').map((i) => i.name), liked: s.feedback.get(r.id) === 'LIKE', avoidWarnings,
+        allergic: v.allergyWarnings.length > 0,
       }
     })
-    .sort((a, b) => b.score - a.score)
+    // 백엔드와 같이: 부족 2개 이하 · 가진 재료를 하나라도 쓰는 요리만 후보, 그중 알레르기가 든 것을 빼고 그 수를 알린다
+    .filter((i) => i.missing <= 2 && i.coverage > 0)
+  const excludedForAllergy = items.filter((i) => i.allergic).length
+  const shown = items.filter((i) => !i.allergic).sort((a, b) => b.score - a.score).map(({ allergic: _a, ...i }) => i)
   const expiringSoon = pantry(s).filter((p) => p.daysLeft !== null && p.daysLeft <= 3).map((p) => ({ ingredientId: p.ingredientId, name: p.ingredientName, daysLeft: p.daysLeft! }))
-  return { items, expiringSoon, needMore: items.length < 5 }
+  return { items: shown, expiringSoon, needMore: shown.length < 5, excludedForAllergy }
 }
 
 function newJob(s: State, type: Job['type'], result: Job['result'], model = 'gemma4:26b'): JobRow {
@@ -293,6 +331,17 @@ on('PUT', '/api/households/me/ai-settings', ({ s, body }) => {
 const aiSettings = (s: State): AiSettings => ({
   models: { RECEIPT_PARSE: s.models.find((m) => m.id === s.aiSettings.RECEIPT_PARSE) ?? null, RECIPE_GEN: s.models.find((m) => m.id === s.aiSettings.RECIPE_GEN) ?? null },
 })
+on('GET', '/api/me/preferences', ({ s }) => prefsOf(s, s.me.id))
+// 통째로 바꾼다. 같은 재료가 양쪽에 있거나 사전에 없는 재료면 400 (백엔드와 같은 코드)
+on('PUT', '/api/me/preferences', ({ s, body }) => {
+  const allergyIds = [...new Set((body.allergyIds as number[]) ?? [])]
+  const avoidIds = [...new Set((body.avoidIds as number[]) ?? [])]
+  if (allergyIds.some((i) => avoidIds.includes(i))) throw new HttpError(400, 'PREFERENCE_CONFLICT', '한 재료를 알레르기와 기피에 함께 넣을 수 없어요')
+  if ([...allergyIds, ...avoidIds].some((i) => !s.ingredients.some((x) => x.id === i))) throw new HttpError(400, 'INGREDIENT_NOT_FOUND', '재료 사전에 없는 재료가 있어요')
+  s.prefs = [...s.prefs.filter((p) => p.userId !== s.me.id), ...allergyIds.map((i) => ({ userId: s.me.id, ingredientId: i, kind: 'ALLERGY' as const })), ...avoidIds.map((i) => ({ userId: s.me.id, ingredientId: i, kind: 'AVOID' as const }))]
+  return prefsOf(s, s.me.id)
+})
+on('GET', '/api/households/me/preferences', ({ s }): MemberPreferences[] => s.household.members.map((m) => ({ userId: m.userId, displayName: m.displayName, ...prefsOf(s, m.userId) })))
 on('GET', '/api/ai/models', ({ s }) => s.models)
 on('GET', '/api/ai/stats', () => ({ models: modelStats }))
 
@@ -307,13 +356,54 @@ on('POST', '/api/ingredients', ({ s, body }) => {
 })
 
 on('GET', '/api/pantry', ({ s }) => pantry(s))
-on('POST', '/api/pantry/lots/:id/(consume|discard)', ({ s, body }, [lotId]) => {
+on('POST', '/api/pantry/lots/:id/(consume|discard)', ({ s, body, path }, [lotId]) => {
   const l = s.lots.find((x) => x.id === Number(lotId))
   if (!l) throw notFound('재료')
   const qty = typeof body.qty === 'number' ? body.qty : l.qtyRemaining
+  const before = l.qtyRemaining
   l.qtyRemaining = Math.max(0, l.qtyRemaining - qty)
+  const used = before - l.qtyRemaining
+  const discard = path.endsWith('/discard')
+  s.history.unshift({
+    kind: discard ? 'DISCARD' : 'CONSUME', id: s.id(), ingredientName: s.ingredients.find((i) => i.id === l.ingredientId)?.name ?? null,
+    qty: used, unit: l.unit, reason: discard ? ((body.reason as string | null) ?? null) : null, recipeName: null, userName: s.me.displayName,
+    at: iso(new Date()), canceledAt: null, restore: [{ lotId: l.id, amount: used }],
+  })
   return undefined
 })
+
+// 되돌리기: 백엔드 규칙을 단순하게 흉내 (24시간 안 · 한 번만 · 요리에서 나온 사용은 요리 단위)
+const CANCEL_WINDOW = 24 * 3600_000
+const undo = (s: State, kind: 'event' | 'cook', id: string | undefined): LotRow | undefined => {
+  const h = s.history.find((x) => x.id === Number(id) && (kind === 'cook') === (x.kind === 'COOK'))
+  if (!h) throw notFound('기록')
+  if (h.canceledAt) throw new HttpError(409, 'ALREADY_CANCELED', '이미 취소한 기록이에요')
+  if (Date.now() - Date.parse(h.at) > CANCEL_WINDOW) throw new HttpError(409, 'CANCEL_EXPIRED', '24시간이 지나 취소할 수 없어요')
+  let last: LotRow | undefined
+  for (const r of h.restore) {
+    const l = s.lots.find((x) => x.id === r.lotId)
+    if (l) {
+      l.qtyRemaining += r.amount
+      last = l
+    }
+  }
+  h.canceledAt = iso(new Date())
+  return last
+}
+/** 실제 응답(LotResponse)과 같은 모양. 가짜 데이터는 처음 양을 따로 두지 않아 qtyInitial은 되돌린 뒤의 양으로 둔다 */
+const lotResponse = (s: State, l: LotRow) => ({
+  id: l.id, ingredientId: l.ingredientId, ingredientName: s.ingredients.find((i) => i.id === l.ingredientId)?.name ?? null, qtyInitial: l.qtyRemaining,
+  qtyRemaining: l.qtyRemaining, unit: l.unit, purchasedAt: l.purchasedAt, expiresAt: l.expiresAt, daysLeft: daysLeft(l.expiresAt), status: 'ACTIVE', source: l.source,
+})
+on('POST', '/api/pantry/events/:id/cancel', ({ s }, [id]) => {
+  const lot = undo(s, 'event', id)
+  return lot ? lotResponse(s, lot) : undefined
+})
+on('POST', '/api/cook-logs/:id/cancel', ({ s }, [id]) => void undo(s, 'cook', id))
+on('GET', '/api/pantry/history', ({ s, query }): HistoryEntry[] =>
+  s.history.slice(0, Math.min(Number(query.get('limit')) || 30, 100)).map(({ restore: _r, ...h }) => ({
+    ...h, cancelable: !h.canceledAt && Date.now() - Date.parse(h.at) <= CANCEL_WINDOW,
+  })))
 
 on('GET', '/api/recipes', ({ s }) => [...s.recipes].reverse().map(({ rows: _r, steps: _s, ...r }) => r))
 on('GET', '/api/recipes/:id', ({ s, query }, [rid]) => {
@@ -349,12 +439,17 @@ on('POST', '/api/recipes/:id/cook', ({ s, body }, [rid]) => {
   if (!r) throw notFound('레시피')
   const steps = cookSteps(s, r, Number(body.servings) || r.servings, (body.skipRowIds as number[]) ?? [])
   let usedUp = 0
+  const cookLogId = s.id()
   for (const t of steps.flatMap((st) => st.takes)) {
     const l = s.lots.find((x) => x.id === t.lotId)!
     l.qtyRemaining -= t.amount
     if (l.qtyRemaining <= 0) usedUp++
   }
-  return { cookLogId: s.id(), ingredientsDeducted: steps.filter((st) => st.kind === 'DEDUCT').length, lotsUsedUp: usedUp, steps }
+  s.history.unshift({
+    kind: 'COOK', id: cookLogId, ingredientName: null, qty: null, unit: null, reason: null, recipeName: r.name, userName: s.me.displayName,
+    at: iso(new Date()), canceledAt: null, restore: steps.flatMap((st) => st.takes).map((t) => ({ lotId: t.lotId, amount: t.amount })),
+  })
+  return { cookLogId, ingredientsDeducted: steps.filter((st) => st.kind === 'DEDUCT').length, lotsUsedUp: usedUp, steps }
 })
 
 on('GET', '/api/recommendations', ({ s }) => recommend(s))

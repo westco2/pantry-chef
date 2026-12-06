@@ -209,3 +209,37 @@ tr:last-child td { border-bottom: none; }
 .discard { margin: 6px 0 8px; color: var(--text); }
 .chip-button { min-height: 36px; padding: 6px 12px; border-radius: 999px; font-size: 0.875rem; font-weight: 600; }
 .chip-button.on { background: var(--bad-soft); border-color: var(--bad); color: var(--bad); }
+
+/* 냉장고: 최근 기록 (되돌리기) */
+.history-row {
+  display: flex; align-items: center; gap: 8px; background: var(--surface);
+  border: 1px solid var(--border); border-radius: var(--radius); padding: 10px 14px; min-height: 52px;
+}
+.history-row > div { min-width: 0; }
+.history-row.canceled { color: var(--muted); }
+.history-row.canceled b { text-decoration: line-through; font-weight: 500; }
+.history-expired { font-size: 0.75rem; white-space: nowrap; }
+
+/* 유통기한 알림 배너 · 냉장고 탭 배지 */
+.expiry-banner {
+  display: flex; align-items: flex-start; gap: 8px; margin-bottom: 12px; padding: 10px 12px;
+  background: var(--warn-soft); border: 1px solid var(--warn); border-radius: var(--radius); color: var(--text);
+}
+.expiry-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; overflow-wrap: anywhere; }
+.expiry-text p { margin: 0; }
+.expiry-text b { color: var(--warn); }
+.expiry-text a { color: var(--warn); font-weight: 600; }
+.expiry-close { flex-shrink: 0; min-height: 36px; padding: 4px 8px; color: var(--muted); font-size: 0.875rem; }
+.tab-badge {
+  display: inline-block; min-width: 1.25em; margin-left: 4px; padding: 0 5px; border-radius: 999px;
+  background: var(--warn); color: var(--surface); font-size: 0.75rem; font-weight: 700; line-height: 1.4; vertical-align: middle;
+}
+
+/* 알레르기 · 기피 */
+.alert-bad { border-color: var(--bad); background: var(--bad-soft); color: var(--bad); font-weight: 700; margin-bottom: 12px; }
+.alert-bad p { margin: 0; }
+.pref-chip { display: inline-flex; align-items: center; gap: 2px; padding-right: 2px; }
+.pref-chip button { min-height: 28px; min-width: 28px; padding: 0 6px; border: none; background: transparent; color: inherit; font-size: 1rem; line-height: 1; }
+.pref-tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.pref-tags .chip { white-space: normal; }
+.pref-others { border-top: 1px solid var(--border); padding-top: 12px; }

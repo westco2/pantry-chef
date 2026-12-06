@@ -179,6 +179,10 @@ export interface RecipeIngredientLine {
   needQty: number | null
   haveQty: number | null
   shortQty: number | null
+  /** 이 재료가 알레르기인 가구 구성원 (이름) */
+  allergyOf: string[]
+  /** 이 재료를 기피하는 가구 구성원 */
+  avoidOf: string[]
 }
 
 export interface RecipeView {
@@ -193,6 +197,8 @@ export interface RecipeView {
   ingredients: RecipeIngredientLine[]
   steps: string[]
   summary: { have: number; shortage: number; missing: number; unknown: number }
+  /** 알레르기 재료 요약 (재료 이름 + 그 재료가 알레르기인 사람) */
+  allergyWarnings: PreferenceWarning[]
 }
 
 export interface Job {
@@ -228,6 +234,12 @@ export interface FromRecipeResponse {
   items: ShoppingItem[]
 }
 
+/** 알레르기 · 기피 요약 한 줄: 재료 이름과 그 재료를 가진 사람들 */
+export interface PreferenceWarning {
+  name: string
+  who: string[]
+}
+
 export interface RecommendItem {
   recipeId: number
   name: string
@@ -240,12 +252,16 @@ export interface RecommendItem {
   expiringUsed: string[]
   unknownNames: string[]
   liked: boolean
+  /** 기피 재료 (요리는 남기고 경고만, 점수는 깎임) */
+  avoidWarnings: PreferenceWarning[]
 }
 
 export interface RecommendResponse {
   items: RecommendItem[]
   expiringSoon: { ingredientId: number; name: string; daysLeft: number }[]
   needMore: boolean
+  /** 알레르기 재료가 있어 추천에서 뺀 요리 수 */
+  excludedForAllergy: number
 }
 
 export interface SuggestedDish {
@@ -333,4 +349,40 @@ export interface CompareResponse {
     fullyCorrect: number | null
     accuracy: number | null
   }[]
+}
+
+export type HistoryKind = 'CONSUME' | 'DISCARD' | 'COOK'
+
+/** 냉장고 '최근 기록' 한 줄. COOK은 ingredientName · qty · unit이 null (요리에서 쓴 재료는 따로 나오지 않는다). */
+export interface HistoryEntry {
+  kind: HistoryKind
+  /** CONSUME · DISCARD는 이벤트 id, COOK은 요리 기록 id */
+  id: number
+  ingredientName: string | null
+  qty: number | null
+  unit: Unit | null
+  reason: string | null
+  recipeName: string | null
+  userName: string
+  at: string
+  canceledAt: string | null
+  /** 아직 취소되지 않았고 24시간 안인지 (서버가 계산) */
+  cancelable: boolean
+}
+
+export interface IngredientRef {
+  ingredientId: number
+  name: string
+}
+
+/** 내 알레르기 · 기피 재료 */
+export interface Preferences {
+  allergies: IngredientRef[]
+  avoids: IngredientRef[]
+}
+
+/** 가구 구성원별 알레르기 · 기피 (읽기 전용) */
+export interface MemberPreferences extends Preferences {
+  userId: number
+  displayName: string
 }

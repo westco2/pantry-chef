@@ -26,7 +26,7 @@ class RecommendApiTest extends IntegrationTest {
     @Autowired FakeLlmClient llm;
 
     private Login me;
-    private String x, y;
+    private String x, y, z;
     private long r1, r2, r4;
 
     @BeforeEach
@@ -37,7 +37,7 @@ class RecommendApiTest extends IntegrationTest {
         createHousehold(me, "우리집");
         x = Fixtures.unique("X재료");
         y = Fixtures.unique("Y재료");
-        String z = Fixtures.unique("Z재료");
+        z = Fixtures.unique("Z재료");
         String q = Fixtures.unique("Q재료");
         long xId = createIngredient(me, x, "COUNT", 2);   // 오늘 사면 D-2
         long yId = createIngredient(me, y, "COUNT", 30);
@@ -108,7 +108,7 @@ class RecommendApiTest extends IntegrationTest {
         worker.drain();
         getAs(me, "/api/jobs/" + jobId)
                 .andExpect(jsonPath("$.status").value("DONE"))
-                .andExpect(jsonPath("$.promptVersion").value("recommend-v1"))
+                .andExpect(jsonPath("$.promptVersion").value("recommend-v2"))
                 .andExpect(jsonPath("$.result.dishes.length()").value(2)) // 이름이 빈 제안은 버림
                 .andExpect(jsonPath("$.result.dishes[0].name").value("대파계란볶음밥"));
         String prompt = llm.calls().get(llm.calls().size() - 1).prompt();
@@ -119,6 +119,122 @@ class RecommendApiTest extends IntegrationTest {
         postJson(empty, "/api/recommendations/ai", "{}")
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("PANTRY_EMPTY"));
+    }
+
+    @Test
+    void 가구_누구라도_알레르기인_재료가_든_요리는_빠진다() throws Exception {
+        Login partner = joinPartner();
+        long zId = ingredientId(me, z);
+        allergy(partner, zId);
+
+        // Z가 든 요리2 · 요리4는 빠지고, 가진 재료를 안 쓰는 요리3은 어차피 안 나오므로 세지 않는다
+        getAs(me, "/api/recommendations")
+                .andExpect(jsonPath("$.items.length()").value(1))
+                .andExpect(jsonPath("$.items[0].recipeId").value(r1))
+                .andExpect(jsonPath("$.excludedForAllergy").value(2));
+
+        // 알레르기를 풀면 다시 추천된다
+        putJson(partner, "/api/me/preferences", """
+                {"allergyIds":[],"avoidIds":[]}""");
+        getAs(me, "/api/recommendations")
+                .andExpect(jsonPath("$.items.length()").value(3))
+                .andExpect(jsonPath("$.excludedForAllergy").value(0));
+    }
+
+    @Test
+    void 없어도_되는_재료만_알레르기여도_뺀다() throws Exception {
+        String w = Fixtures.unique("W재료");
+        long wId = createIngredient(me, w, "COUNT", 30);
+        long r5 = recipe(Fixtures.unique("요리5"), x + ":1:개", w + ":1:개:optional");
+        getAs(me, "/api/recommendations").andExpect(jsonPath("$.items[?(@.recipeId==" + r5 + ")]").exists());
+
+        allergy(me, wId);
+        getAs(me, "/api/recommendations")
+                .andExpect(jsonPath("$.items[?(@.recipeId==" + r5 + ")]").doesNotExist())
+                .andExpect(jsonPath("$.excludedForAllergy").value(1));
+    }
+
+    @Test
+    void 기피_재료가_든_요리는_남고_경고와_감점이_붙는다() throws Exception {
+        Login partner = joinPartner();
+        long yId = ingredientId(me, y);
+        putJson(partner, "/api/me/preferences", """
+                {"allergyIds":[],"avoidIds":[%d]}""".formatted(yId)).andExpect(status().isOk());
+
+        // 요리1(X+Y) 0.9 → 0.8, 요리2(Y+Z) 0.2 → 0.1, 요리4는 Y가 없어 그대로
+        getAs(me, "/api/recommendations")
+                .andExpect(jsonPath("$.items.length()").value(3))
+                .andExpect(jsonPath("$.excludedForAllergy").value(0))
+                .andExpect(jsonPath("$.items[0].recipeId").value(r1))
+                .andExpect(jsonPath("$.items[0].score").value(0.8))
+                .andExpect(jsonPath("$.items[0].avoidWarnings[0].name").value(y))
+                .andExpect(jsonPath("$.items[0].avoidWarnings[0].who[0]").value("짝꿍"))
+                .andExpect(jsonPath("$.items[1].recipeId").value(r4))
+                .andExpect(jsonPath("$.items[1].avoidWarnings.length()").value(0))
+                .andExpect(jsonPath("$.items[2].recipeId").value(r2))
+                .andExpect(jsonPath("$.items[2].score").value(0.1));
+    }
+
+    @Test
+    void 다른_가구_사람의_알레르기와_기피는_영향이_없다() throws Exception {
+        Login stranger = signupAndLogin("남");
+        createHousehold(stranger, "남의집");
+        putJson(stranger, "/api/me/preferences", """
+                {"allergyIds":[%d],"avoidIds":[%d]}""".formatted(ingredientId(me, x), ingredientId(me, y)))
+                .andExpect(status().isOk());
+
+        getAs(me, "/api/recommendations")
+                .andExpect(jsonPath("$.items.length()").value(3))
+                .andExpect(jsonPath("$.items[0].score").value(0.9))
+                .andExpect(jsonPath("$.excludedForAllergy").value(0));
+    }
+
+    @Test
+    void AI_제안_프롬프트에_가구의_알레르기_재료를_넣는다() throws Exception {
+        Login partner = joinPartner();
+        allergy(partner, ingredientId(me, z));
+        long jobId = longAt(postJson(me, "/api/recommendations/ai", "{}"), "$.jobId");
+        worker.drain();
+        getAs(me, "/api/jobs/" + jobId).andExpect(jsonPath("$.status").value("DONE"));
+        assertThat(llm.calls().get(llm.calls().size() - 1).prompt())
+                .contains("알레르기 재료: " + z).contains("제안하지 말 것");
+
+        // 알레르기가 없으면 그 줄이 없다
+        putJson(partner, "/api/me/preferences", """
+                {"allergyIds":[],"avoidIds":[]}""");
+        postJson(me, "/api/recommendations/ai", "{}");
+        worker.drain();
+        assertThat(llm.calls().get(llm.calls().size() - 1).prompt()).doesNotContain("알레르기 재료");
+    }
+
+    @Test
+    void 모델이_알레르기_재료를_쓰는_요리를_제안해도_결과에서_뺀다_별칭_포함() throws Exception {
+        Login partner = joinPartner();
+        allergy(partner, ingredientId(me, "계란"));
+        llm.willReturn("""
+                {"dishes":[
+                 {"name":"달걀말이","reason":"별칭으로 적은 알레르기 재료","uses":["달걀","대파"]},
+                 {"name":"계란찜","reason":"사전 이름 그대로","uses":["계란"]},
+                 {"name":"대파전","reason":"안전","uses":["대파","부침가루"]}]}""");
+        long jobId = longAt(postJson(me, "/api/recommendations/ai", "{}"), "$.jobId");
+        worker.drain();
+        getAs(me, "/api/jobs/" + jobId)
+                .andExpect(jsonPath("$.status").value("DONE"))
+                .andExpect(jsonPath("$.result.dishes.length()").value(1))
+                .andExpect(jsonPath("$.result.dishes[0].name").value("대파전"));
+    }
+
+    private Login joinPartner() throws Exception {
+        Login partner = signupAndLogin("짝꿍");
+        String code = com.jayway.jsonpath.JsonPath.read(body(getAs(me, "/api/households/me")), "$.inviteCode");
+        postJson(partner, "/api/households/join", """
+                {"inviteCode":"%s"}""".formatted(code));
+        return partner;
+    }
+
+    private void allergy(Login who, long ingredientId) throws Exception {
+        putJson(who, "/api/me/preferences", """
+                {"allergyIds":[%d],"avoidIds":[]}""".formatted(ingredientId)).andExpect(status().isOk());
     }
 
     private long recipe(String dish, String... items) throws Exception {

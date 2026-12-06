@@ -51,8 +51,45 @@ class RecommendScoreTest {
         assertThat(usesExpiring.score()).isGreaterThan(other.score());
     }
 
+    @Test
+    void 기피_재료는_하나당_0점1_깎고_경고에_누구인지_담는다() {
+        var plain = RecommendScore.score(List.of(
+                line(1L, "대파", Availability.HAVE, false),
+                line(2L, "애호박", Availability.HAVE, false)), Map.of());
+        var avoided = RecommendScore.score(List.of(
+                line(1L, "대파", Availability.HAVE, false),
+                avoid(line(2L, "애호박", Availability.HAVE, false), "짝꿍")), Map.of());
+        assertThat(avoided.score()).isEqualTo(plain.score() - 0.1, org.assertj.core.data.Offset.offset(0.0005));
+        assertThat(avoided.avoidWarnings()).hasSize(1);
+        assertThat(avoided.avoidWarnings().get(0).name()).isEqualTo("애호박");
+        assertThat(avoided.avoidWarnings().get(0).who()).containsExactly("짝꿍");
+        assertThat(plain.avoidWarnings()).isEmpty();
+    }
+
+    @Test
+    void 같은_재료가_두_줄이어도_한_번만_깎고_없어도_되는_재료와_사전에_없는_줄은_다르게_센다() {
+        var twice = RecommendScore.score(List.of(
+                avoid(line(2L, "애호박", Availability.HAVE, false), "짝꿍"),
+                avoid(line(2L, "애호박", Availability.HAVE, true), "짝꿍")), Map.of());
+        assertThat(twice.avoidWarnings()).hasSize(1);
+        assertThat(twice.score()).isEqualTo(0.6 - 0.1, org.assertj.core.data.Offset.offset(0.0005));
+
+        // 없어도 되는 재료의 기피도 센다. 사전에 연결되지 않은 줄(ingredientId 없음)은 판단할 수 없어 세지 않는다
+        var optional = RecommendScore.score(List.of(
+                line(1L, "대파", Availability.HAVE, false),
+                avoid(line(2L, "애호박", Availability.MISSING, true), "짝꿍"),
+                avoid(line(null, "호박잎", Availability.UNKNOWN, false), "짝꿍")), Map.of());
+        assertThat(optional.avoidWarnings()).extracting(w -> w.name()).containsExactly("애호박");
+    }
+
+    private static IngredientLine avoid(IngredientLine l, String who) {
+        return new IngredientLine(l.id(), l.name(), l.qty(), l.unit(), l.optional(), l.ingredientId(),
+                l.ingredientName(), l.baseUnit(), l.status(), l.needQty(), l.haveQty(), l.shortQty(),
+                List.of(), l.ingredientId() == null ? List.of() : List.of(who));
+    }
+
     private static IngredientLine line(Long ingredientId, String name, Availability status, boolean optional) {
         return new IngredientLine(null, name, null, null, optional, ingredientId, ingredientId == null ? null : name,
-                null, status, null, null, null);
+                null, status, null, null, null, List.of(), List.of());
     }
 }
