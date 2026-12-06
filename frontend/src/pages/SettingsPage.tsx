@@ -3,7 +3,8 @@ import { useState } from 'react'
 import { Link } from 'react-router'
 import { api, errorMessage } from '../api/client'
 import { useAiSettings, useLogout, useMe, useModels } from '../api/queries'
-import type { AiSettings, AiTask, Household } from '../api/types'
+import type { AiSettings, AiTask, Household, Ingredient, MemberPreferences, Preferences } from '../api/types'
+import { IngredientPicker } from '../components/IngredientPicker'
 import { ModelSelect } from '../components/ModelSelect'
 
 const TASKS: { task: AiTask; label: string; needsVision: boolean }[] = [
@@ -55,6 +56,8 @@ export function SettingsPage() {
         <span className="muted">›</span>
       </Link>
 
+      <PreferencesCard />
+
       <AiSettingsCard />
 
       <section className="card stack">
@@ -96,5 +99,131 @@ function AiSettingsCard() {
       ))}
       {save.error && <p className="error small">{errorMessage(save.error)}</p>}
     </section>
+  )
+}
+
+type PrefKind = 'allergies' | 'avoids'
+
+/**
+ * 내 알레르기 · 기피 재료. 알레르기 재료가 든 요리는 가구 전체의 추천에서 빠지고,
+ * 기피 재료는 추천에 남지만 경고와 감점이 붙는다. 함께 사는 사람의 설정은 읽기만 한다.
+ */
+function PreferencesCard() {
+  const queryClient = useQueryClient()
+  const me = useMe()
+  const mine = useQuery({ queryKey: ['preferences'], queryFn: () => api.get<Preferences>('/api/me/preferences') })
+  const members = useQuery({
+    queryKey: ['householdPreferences'],
+    queryFn: () => api.get<MemberPreferences[]>('/api/households/me/preferences'),
+  })
+  const [adding, setAdding] = useState<PrefKind | null>(null)
+  const save = useMutation({
+    mutationFn: (next: Preferences) =>
+      api.put<Preferences>('/api/me/preferences', {
+        allergyIds: next.allergies.map((i) => i.ingredientId),
+        avoidIds: next.avoids.map((i) => i.ingredientId),
+      }),
+    onSuccess: (data) => {
+      queryClient.setQueryData(['preferences'], data)
+      // 추천 · 레시피 화면의 제외 · 경고가 바뀐다
+      void queryClient.invalidateQueries({ queryKey: ['householdPreferences'] })
+      void queryClient.invalidateQueries({ queryKey: ['recommendations'] })
+      void queryClient.invalidateQueries({ queryKey: ['recipe'] })
+    },
+  })
+
+  const current = mine.data
+  const remove = (kind: PrefKind, ingredientId: number) => {
+    if (!current) return
+    save.mutate({ ...current, [kind]: current[kind].filter((i) => i.ingredientId !== ingredientId) })
+  }
+  /** 한 재료는 알레르기 · 기피 중 하나라서, 다른 쪽에 있던 재료는 옮긴다. */
+  const add = (kind: PrefKind, ingredient: Ingredient) => {
+    if (!current) return
+    const ref = { ingredientId: ingredient.id, name: ingredient.name }
+    const withRef = (list: Preferences['allergies']) => [...list.filter((i) => i.ingredientId !== ref.ingredientId), ref]
+    const without = (list: Preferences['allergies']) => list.filter((i) => i.ingredientId !== ref.ingredientId)
+    save.mutate(
+      kind === 'allergies'
+        ? { allergies: withRef(current.allergies), avoids: without(current.avoids) }
+        : { allergies: without(current.allergies), avoids: withRef(current.avoids) },
+    )
+    setAdding(null)
+  }
+  const others = members.data?.filter((m) => m.userId !== me.data?.id) ?? []
+
+  return (
+    <section className="card stack">
+      <h2>알레르기 · 기피 재료</h2>
+      <p className="muted small">
+        알레르기 재료가 든 요리는 함께 사는 사람의 것까지 추천에서 빠져요. 기피 재료는 추천에 남지만 경고가 붙고 순서가 밀려요.
+      </p>
+      {mine.isPending && <p className="muted small">불러오는 중…</p>}
+      {current && (
+        <>
+          <PrefGroup label="알레르기" tone="bad" items={current.allergies} onRemove={(id) => remove('allergies', id)} onAdd={() => setAdding('allergies')} />
+          <PrefGroup label="기피" tone="warn" items={current.avoids} onRemove={(id) => remove('avoids', id)} onAdd={() => setAdding('avoids')} />
+        </>
+      )}
+      {adding && (
+        <IngredientPicker
+          initialQuery=""
+          onPick={(i) => add(adding, i)}
+          onCancel={() => setAdding(null)}
+        />
+      )}
+      {save.error && <p className="error small">{errorMessage(save.error)}</p>}
+      {others.length > 0 && (
+        <div className="stack pref-others">
+          {others.map((m) => (
+            <p key={m.userId} className="small">
+              {m.displayName}:{' '}
+              {m.allergies.length + m.avoids.length === 0
+                ? '설정한 것이 없어요'
+                : [
+                    m.allergies.length > 0 && `알레르기 ${m.allergies.map((i) => i.name).join(', ')}`,
+                    m.avoids.length > 0 && `기피 ${m.avoids.map((i) => i.name).join(', ')}`,
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')}
+            </p>
+          ))}
+        </div>
+      )}
+    </section>
+  )
+}
+
+function PrefGroup({
+  label,
+  tone,
+  items,
+  onRemove,
+  onAdd,
+}: {
+  label: string
+  tone: 'bad' | 'warn'
+  items: Preferences['allergies']
+  onRemove: (ingredientId: number) => void
+  onAdd: () => void
+}) {
+  return (
+    <div className="stack pref-group">
+      <b className="small">{label}</b>
+      <div className="row">
+        {items.length === 0 && <span className="muted small">없음</span>}
+        {items.map((i) => (
+          <span key={i.ingredientId} className={'chip pref-chip ' + tone}>
+            {i.name}
+            <button type="button" aria-label={`${i.name} 빼기`} onClick={() => onRemove(i.ingredientId)}>
+              ×
+            </button>
+          </span>
+        ))}
+        <button type="button" className="ghost" onClick={onAdd}>
+          {label} 재료 추가
+        </button>
+      </div>
+    </div>
   )
 }

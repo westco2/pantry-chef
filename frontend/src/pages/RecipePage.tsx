@@ -45,6 +45,12 @@ export function RecipePage() {
         {[r.cookTimeMin && `${r.cookTimeMin}분`, r.difficulty, r.model].filter(Boolean).join(' · ')}
       </p>
 
+      {r.allergyWarnings.length > 0 && (
+        <section className="card alert-bad" role="alert">
+          <p>{`알레르기 주의: ${r.allergyWarnings.map((w) => `${w.name} (${w.who.join(', ')})`).join(', ')}`}</p>
+        </section>
+      )}
+
       <section className="card summary-row">
         <div className="stepper" role="group" aria-label="인분">
           <button type="button" aria-label="1인분 줄이기" disabled={r.servings <= 1} onClick={() => setServings(r.servings - 1)}>
@@ -153,6 +159,12 @@ function IngredientRow({
           <b>{line.ingredientName ?? line.name}</b> <span className="muted small">{recipeAmount(line.qty, line.unit)}</span>
           {line.optional && <span className="muted small"> (없어도 됨)</span>}
           {detail && <span className="small block muted">{detail}</span>}
+          {(line.allergyOf.length > 0 || line.avoidOf.length > 0) && (
+            <span className="pref-tags">
+              {line.allergyOf.length > 0 && <span className="chip bad">{`알레르기 · ${line.allergyOf.join(', ')}`}</span>}
+              {line.avoidOf.length > 0 && <span className="chip warn">{`기피 · ${line.avoidOf.join(', ')}`}</span>}
+            </span>
+          )}
         </span>
         {line.status === 'UNKNOWN' ? (
           <button type="button" className="ghost" onClick={() => setPicking(!picking)}>

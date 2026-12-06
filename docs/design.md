@@ -64,7 +64,8 @@ app_user             id PK, email UQ, password_hash, display_name, created_at
 household            id PK, name, invite_code UQ, created_at
 household_member     household_id FK, user_id FK, role ENUM(OWNER, MEMBER), joined_at
                      PK(household_id, user_id)
-user_preference      user_id PK/FK, allergies JSONB, avoid_ingredient_ids JSONB, spice_level
+user_ingredient_preference  user_id FK, ingredient_id FK, kind ENUM(ALLERGY, AVOID), created_at
+                     PK(user_id, ingredient_id)  -- 한 재료는 한 사람에게 알레르기 또는 기피 중 하나
 
 ── 재료 사전 ──────────────────────────────────────────
 ingredient           id PK, canonical_name UQ, category,
@@ -144,7 +145,7 @@ ai_job               id PK, household_id FK, user_id FK,
 - **장보기 합치기**: 같은 재료의 체크 안 한 줄이 있으면 새 줄 대신 양을 더한다(0.5kg + 200g → 700g). 영수증을 확정하면 산 재료의 줄은 자동으로 체크된다.
 - **되돌리기**: 잘못 누른 사용 · 버리기 · 요리하기를 **기록 시각으로부터 24시간 안에** 취소한다. 기록은 지우지 않고 `canceled_at`만 채운다(통계가 취소된 것을 빼고 센다). 묶음에는 그 양을 되돌리고, 다 쓰거나 버려 닫혔던 묶음은 `ACTIVE` · `closed_at NULL`로 연다. 직접 사용 · 버림은 이벤트 단위(`/api/pantry/events/{id}/cancel`), 요리에서 나온 사용은 **요리 단위로만**(`/api/cook-logs/{id}/cancel`, 개별 취소는 400 `USE_COOK_CANCEL`) — 일부만 되돌리면 "요리했는데 재료가 덜 빠진" 상태가 생긴다. 요리 취소는 한 트랜잭션이라 전부 아니면 전무. ADD · ADJUST는 취소할 수 없다(400 `CANCEL_NOT_ALLOWED`). 이미 취소 409 `ALREADY_CANCELED`, 24시간 지남 409 `CANCEL_EXPIRED`. 같은 기록을 동시에 취소하면 기록 행 잠금으로 줄을 세워 하나만 성공하고 나머지는 `ALREADY_CANCELED`(테스트: 6번 동시 취소 → 200 한 번, 409 다섯 번, 수량은 한 번만 복구). 묶음은 기존처럼 `version`으로 막는다. 보정(ADJUST)은 `qty_initial` 위로 올릴 수 있어서 취소 뒤 남은 양이 `qty_initial`을 넘을 수 있는데, 취소는 기록의 정확한 역연산이어야 하므로 **자르지 않고 그대로** 되돌린다(보정이 이미 허용한 값이고, 잘라내면 사용 → 취소 뒤 양이 달라진다).
 - **임박 알림(앱 안)**: 백엔드 변경 없이 `/api/pantry`의 `daysLeft`로 계산한다. 임박은 0~3일(추천의 '임박 3일'과 같은 기준), 지남은 음수. 모든 탭 위쪽에 배너(`role="status"`)를 띄우고, 닫으면 그날(로컬 날짜)은 localStorage 기록으로 다시 뜨지 않는다. 냉장고 탭 배지는 닫아도 남는다. 웹 푸시는 이번 범위가 아니다.
-- **취향 합치기**: 추천 시 두 사람의 알레르기 · 기피 재료는 합집합으로 제외, 한 명이라도 싫어요한 레시피는 제외.
+- **취향 합치기**: 추천 시 가구 구성원 누구라도 알레르기인 재료가 든 레시피는 제외(합집합), 기피 재료는 남기고 경고 + 감점, 한 명이라도 싫어요한 레시피는 제외. 자세한 규칙은 [추천 점수](#추천-점수).
 
 ## 5. API
 
@@ -161,6 +162,8 @@ ai_job               id PK, household_id FK, user_id FK,
 | POST   | `/api/households`           | 가구 만들기            |
 | POST   | `/api/households/join`      | 초대 코드로 참여       |
 | GET    | `/api/households/me`        | 내 가구, 구성원        |
+| GET · PUT | `/api/me/preferences`    | 내 알레르기 · 기피 재료. PUT `{allergyIds, avoidIds}`는 통째로 바꿈 (한 재료가 양쪽에 있으면 400 `PREFERENCE_CONFLICT`, 사전에 없으면 400 `INGREDIENT_NOT_FOUND`) |
+| GET    | `/api/households/me/preferences` | 구성원별 알레르기 · 기피 (읽기 전용, 설정 화면에서 함께 사는 사람 것을 보여 줌) |
 
 ### 영수증
 
@@ -203,11 +206,11 @@ ai_job               id PK, household_id FK, user_id FK,
 
 | 메서드 | 경로                                        | 설명                                                          |
 | ------ | ------------------------------------------- | ------------------------------------------------------------- |
-| GET    | `/api/recommendations?maxMissing=&limit=`   | 저장된 레시피를 냉장고 기준 점수순으로, 임박 재료 목록 |
+| GET    | `/api/recommendations?maxMissing=&limit=`   | 저장된 레시피를 냉장고 기준 점수순으로, 임박 재료 목록. 알레르기로 뺀 요리 수(`excludedForAllergy`), 항목마다 기피 경고(`avoidWarnings`) |
 | POST   | `/api/recommendations/ai`                   | `{modelId?}` AI에게 요리 이름 제안받기 → 202 `{jobId}` (결과의 dishes) |
 | POST   | `/api/recipes/lookup`                       | `{dishName, modelId?, regenerate?}` 저장된 레시피가 있으면 200 `{recipeId}`, 없으면 202 `{jobId}` |
 | GET    | `/api/recipes?q=`                           | 찾아본 요리 (이름마다 최신 하나)                                 |
-| GET    | `/api/recipes/{id}?servings=`               | 재료마다 이 가구 냉장고 기준 있음 · 모자람 · 없음 · 확인 필요       |
+| GET    | `/api/recipes/{id}?servings=`               | 재료마다 이 가구 냉장고 기준 있음 · 모자람 · 없음 · 확인 필요, 알레르기 · 기피인 구성원(`allergyOf` · `avoidOf`)과 요약(`allergyWarnings`) |
 | POST   | `/api/recipes/{id}/ingredients/{rowId}/link` | "확인 필요" 재료를 사전 재료와 연결, 이름은 별칭으로 배움         |
 | GET · PUT | `/api/recipes/{id}/feedback`             | `{rating: LIKE · DISLIKE · null}` 내 평가와 가구 구성원 평가       |
 | GET    | `/api/recipes/{id}/cook-preview?servings=&skip=` | 어떤 묶음에서 얼마를 뺄지 미리 보기 (실제 차감과 같은 계산)   |
@@ -311,14 +314,20 @@ ai_job               id PK, household_id FK, user_id FK,
 score = 0.6 × 필수 재료 보유율            ("있음"만 보유. 모자람 · 없음은 부족)
       + 0.3 × (임박 재료 중 이 요리가 쓰는 비율)   (임박 = 3일 안에 유통기한이 끝남)
       − 0.1 × 부족한 필수 재료 수
+      − 0.1 × 기피 재료 수               (가구 누군가가 기피하는 재료, 같은 재료는 한 번만)
 제외: 가구에서 한 명이라도 싫어요한 레시피, 부족한 재료가 maxMissing(기본 2)보다 많은 레시피,
-      가진 재료를 하나도 쓰지 않는 레시피
+      가진 재료를 하나도 쓰지 않는 레시피,
+      가구 누구라도 알레르기인 재료가 든 레시피 (없어도 되는 재료 포함)
 ```
 
 - 점수는 코드(`RecommendScore`, 순수 함수)로 계산해 순서를 설명하고 테스트할 수 있다. 가중치는 실제로 쓰면서 조정한다.
 - **"확인 필요"(사전에 없는 재료)는 점수에서 뺀다.** 처음에는 부족으로 셌는데, 실제로 돌려 보니 김치 · 돼지고기 · 두부가 다 있어도 고춧가루 · 후추 때문에 부족이 4개가 되어 김치찌개가 추천에서 빠졌다. 있는지 모르는 것을 없다고 치지 않고 따로 보여 준다.
 - 저장된 레시피가 모자라면 AI에게 **요리 이름만** 제안받는다(작업 하나, 실측 8초). 고른 요리는 보통의 "요리 이름으로 찾기"로 레시피가 된다. 세 요리의 레시피를 한 번에 만들면 수십 초씩 세 배가 걸리기 때문이다.
-- 알레르기 · 기피 재료(`user_preference`)는 아직 만들지 않았다.
+- **알레르기는 제외, 기피는 경고 + 감점.** 알레르기는 한 번이라도 잘못 나오면 안 되므로 가구 구성원 전원의 것을 합집합으로 해서 그 재료가 든 요리를 추천에서 뺀다. 빠진 수는 `excludedForAllergy`로 알려 사라진 이유를 보이게 한다(어차피 추천되지 않았을 요리는 세지 않는다). 기피는 빼고 만들 수도 있으므로 요리는 남기고 `avoidWarnings`(재료 + 누구인지)와 기피 재료당 0.1 감점(`W_AVOID`)만 한다. 점수 계산은 여전히 `RecommendScore` 순수 함수이고, 알레르기 제외는 `RecommendService`가 한다.
+- **없어도 되는 재료도 알레르기면 제외.** 선택 재료는 빼고 만들 수 있지만, 같은 도마 · 프라이팬에 닿을 수 있어 안전 쪽으로 정했다. 기피는 선택 재료도 경고 · 감점에 센다(알레르기와 같은 규칙이라 설명이 단순함).
+- **레시피 상세**는 재료 줄마다 알레르기 · 기피인 사람을 붙이고, 알레르기는 위쪽에 요약 경고를 둔다. 추천과 같은 계산(`RecipeService`)이라 두 화면이 어긋나지 않는다.
+- **AI 요리 제안**은 프롬프트(`recommend-v2`)에 가구의 알레르기 재료 이름을 넣어 그 재료가 든 요리를 제안하지 않게 한다. 기피는 넣지 않는다. 모델이 지켰는지는 보장하지 않으므로, 고른 요리의 레시피가 만들어지면 상세 화면의 경고가 한 번 더 막는다.
+- **한계**: 재료 사전에 연결되지 않은("확인 필요") 재료 줄은 같은 재료인지 알 수 없어 알레르기 · 기피를 판단하지 못하고 그대로 둔다. 레시피 상세에서 사전 재료와 연결하면 그때부터 반영된다. 매운 정도(`spice_level`)는 다루지 않는다.
 
 ### 요리하기
 
@@ -389,3 +398,7 @@ score = 0.6 × 필수 재료 보유율            ("있음"만 보유. 모자람
 | 2026-12-06 | 임박 알림은 앱 안 배너 + 냉장고 탭 배지, 웹 푸시는 다음 단계 | 푸시는 구독 저장 · 서비스 워커 · 발송 스케줄러가 필요해 범위가 큼. 앱을 열면 보이는 배너로 먼저 효과를 봄. 기존 `/api/pantry` 응답으로 계산해 서버 변경 없음 |
 | 2026-12-06 | 임박 기준은 남은 날 0~3일 (추천과 같은 3일) | 알림과 추천이 서로 다른 "임박"을 말하면 헷갈림. 기한이 지난 것은 따로 센다 |
 | 2026-12-06 | 배너를 닫으면 그날(로컬 날짜)만 숨김, 배지는 유지 | 하루에 한 번 알면 충분하지만, 처리할 재료가 남아 있다는 표시까지 없애면 잊음. 로그인 없이도 되는 브라우저 저장소 사용 |
+| 2026-12-06 | 알레르기 · 기피는 JSONB 컬럼이 아니라 정규화 테이블 `user_ingredient_preference` | 설계 초안은 `user_preference`의 JSONB였지만, 재료 사전과 FK로 묶으면 재료가 사라진 id가 남지 않고 레시피 재료 줄과 바로 조인해 계산할 수 있음. 한 재료는 한 사람에게 알레르기 또는 기피 하나(PK가 사람 + 재료). 매운 정도는 이번 범위 밖 |
+| 2026-12-06 | 알레르기는 추천에서 제외, 기피는 남기고 경고 + 감점(0.1) | 알레르기는 건강 문제라 빼야 하고, 기피는 빼고 만들 수도 있어 선택은 사용자가 하게 함. 제외 수를 화면에 알려 사라진 이유가 보이게 함 |
+| 2026-12-06 | 없어도 되는 재료라도 알레르기면 제외, 기피 감점은 재료 단위로 한 번 | 안전 쪽으로 판단. 같은 재료가 두 줄이어도 두 번 깎지 않음. 사전에 연결되지 않은 줄은 판단할 수 없어 그대로 둠(한계로 문서에 적음) |
+| 2026-12-06 | AI 제안 프롬프트에는 알레르기만 넣고 버전을 `recommend-v2`로 | 프롬프트가 바뀌면 작업 기록에서 구분하는 기존 관례. 큐에 남은 v1 작업에는 알레르기 정보가 없어도 돌아가게 함 |

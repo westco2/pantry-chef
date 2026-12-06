@@ -234,3 +234,11 @@ tr:last-child td { border-bottom: none; }
   display: inline-block; min-width: 1.25em; margin-left: 4px; padding: 0 5px; border-radius: 999px;
   background: var(--warn); color: var(--surface); font-size: 0.75rem; font-weight: 700; line-height: 1.4; vertical-align: middle;
 }
+
+/* 알레르기 · 기피 */
+.alert-bad { border-color: var(--bad); background: var(--bad-soft); color: var(--bad); font-weight: 700; }
+.pref-chip { display: inline-flex; align-items: center; gap: 2px; padding-right: 2px; }
+.pref-chip button { min-height: 28px; min-width: 28px; padding: 0 6px; border: none; background: transparent; color: inherit; font-size: 1rem; line-height: 1; }
+.pref-tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.pref-tags .chip { white-space: normal; }
+.pref-others { border-top: 1px solid var(--border); padding-top: 12px; }
