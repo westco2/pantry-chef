@@ -216,8 +216,8 @@ tr:last-child td { border-bottom: none; }
   border: 1px solid var(--border); border-radius: var(--radius); padding: 10px 14px; min-height: 52px;
 }
 .history-row > div { min-width: 0; }
-.history-row.canceled { opacity: 0.55; }
-.history-row.canceled b { text-decoration: line-through; }
+.history-row.canceled { color: var(--muted); }
+.history-row.canceled b { text-decoration: line-through; font-weight: 500; }
 .history-expired { font-size: 0.75rem; white-space: nowrap; }
 
 /* 유통기한 알림 배너 · 냉장고 탭 배지 */
@@ -236,7 +236,8 @@ tr:last-child td { border-bottom: none; }
 }
 
 /* 알레르기 · 기피 */
-.alert-bad { border-color: var(--bad); background: var(--bad-soft); color: var(--bad); font-weight: 700; }
+.alert-bad { border-color: var(--bad); background: var(--bad-soft); color: var(--bad); font-weight: 700; margin-bottom: 12px; }
+.alert-bad p { margin: 0; }
 .pref-chip { display: inline-flex; align-items: center; gap: 2px; padding-right: 2px; }
 .pref-chip button { min-height: 28px; min-width: 28px; padding: 0 6px; border: none; background: transparent; color: inherit; font-size: 1rem; line-height: 1; }
 .pref-tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }

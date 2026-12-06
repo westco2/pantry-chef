@@ -184,7 +184,7 @@ function HistorySection() {
           : `/api/pantry/events/${h.id}/cancel`,
       ),
     onSettled: () => {
-      for (const key of ["pantry", "history", "stats", "recommendations"]) {
+      for (const key of ["pantry", "history", "stats", "recommendations", "recipe"]) {
         void queryClient.invalidateQueries({ queryKey: [key] });
       }
     },
@@ -219,6 +219,7 @@ function HistorySection() {
               <button
                 type="button"
                 className="ghost lot-action"
+                aria-label={`${historyTitle(h)} 취소`}
                 disabled={cancel.isPending}
                 onClick={() => cancel.mutate(h)}
               >

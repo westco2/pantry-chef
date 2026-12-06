@@ -123,6 +123,17 @@ function PreferencesCard() {
         allergyIds: next.allergies.map((i) => i.ingredientId),
         avoidIds: next.avoids.map((i) => i.ingredientId),
       }),
+    // 저장은 목록을 통째로 바꾸므로, 다음 변경이 방금 바꾼 목록 위에서 시작하도록 캐시를 먼저 고친다.
+    // 실패하면 원래 목록으로 되돌린다. (저장 중에는 버튼도 막는다)
+    onMutate: async (next) => {
+      await queryClient.cancelQueries({ queryKey: ['preferences'] })
+      const previous = queryClient.getQueryData<Preferences>(['preferences'])
+      queryClient.setQueryData(['preferences'], next)
+      return { previous }
+    },
+    onError: (_error, _next, context) => {
+      if (context?.previous) queryClient.setQueryData(['preferences'], context.previous)
+    },
     onSuccess: (data) => {
       queryClient.setQueryData(['preferences'], data)
       // 추천 · 레시피 화면의 제외 · 경고가 바뀐다
@@ -134,12 +145,12 @@ function PreferencesCard() {
 
   const current = mine.data
   const remove = (kind: PrefKind, ingredientId: number) => {
-    if (!current) return
+    if (!current || save.isPending) return
     save.mutate({ ...current, [kind]: current[kind].filter((i) => i.ingredientId !== ingredientId) })
   }
   /** 한 재료는 알레르기 · 기피 중 하나라서, 다른 쪽에 있던 재료는 옮긴다. */
   const add = (kind: PrefKind, ingredient: Ingredient) => {
-    if (!current) return
+    if (!current || save.isPending) return
     const ref = { ingredientId: ingredient.id, name: ingredient.name }
     const withRef = (list: Preferences['allergies']) => [...list.filter((i) => i.ingredientId !== ref.ingredientId), ref]
     const without = (list: Preferences['allergies']) => list.filter((i) => i.ingredientId !== ref.ingredientId)
@@ -157,12 +168,13 @@ function PreferencesCard() {
       <h2>알레르기 · 기피 재료</h2>
       <p className="muted small">
         알레르기 재료가 든 요리는 함께 사는 사람의 것까지 추천에서 빠져요. 기피 재료는 추천에 남지만 경고가 붙고 순서가 밀려요.
+        재료 사전의 같은 재료만 알아봐요. 마요네즈 속 계란, 새우젓 속 새우처럼 들어 있는 재료는 직접 확인해 주세요.
       </p>
       {mine.isPending && <p className="muted small">불러오는 중…</p>}
       {current && (
         <>
-          <PrefGroup label="알레르기" tone="bad" items={current.allergies} onRemove={(id) => remove('allergies', id)} onAdd={() => setAdding('allergies')} />
-          <PrefGroup label="기피" tone="warn" items={current.avoids} onRemove={(id) => remove('avoids', id)} onAdd={() => setAdding('avoids')} />
+          <PrefGroup label="알레르기" tone="bad" items={current.allergies} busy={save.isPending} onRemove={(id) => remove('allergies', id)} onAdd={() => setAdding('allergies')} />
+          <PrefGroup label="기피" tone="warn" items={current.avoids} busy={save.isPending} onRemove={(id) => remove('avoids', id)} onAdd={() => setAdding('avoids')} />
         </>
       )}
       {adding && (
@@ -198,12 +210,15 @@ function PrefGroup({
   label,
   tone,
   items,
+  busy,
   onRemove,
   onAdd,
 }: {
   label: string
   tone: 'bad' | 'warn'
   items: Preferences['allergies']
+  /** 저장 중에는 바꾸지 못하게 막는다 */
+  busy: boolean
   onRemove: (ingredientId: number) => void
   onAdd: () => void
 }) {
@@ -215,12 +230,12 @@ function PrefGroup({
         {items.map((i) => (
           <span key={i.ingredientId} className={'chip pref-chip ' + tone}>
             {i.name}
-            <button type="button" aria-label={`${i.name} 빼기`} onClick={() => onRemove(i.ingredientId)}>
+            <button type="button" aria-label={`${i.name} 빼기`} disabled={busy} onClick={() => onRemove(i.ingredientId)}>
               ×
             </button>
           </span>
         ))}
-        <button type="button" className="ghost" onClick={onAdd}>
+        <button type="button" className="ghost" disabled={busy} onClick={onAdd}>
           {label} 재료 추가
         </button>
       </div>

@@ -98,7 +98,7 @@ export function AppLayout() {
           <NavLink key={t.to} to={t.to} className={({ isActive }) => 'tab' + (isActive ? ' active' : '')}>
             {t.label}
             {t.to === '/pantry' && count > 0 && (
-              <span className="tab-badge" aria-label={`임박 재료 ${count}개`}>
+              <span className="tab-badge" role="img" aria-label={`임박 재료 ${count}개`}>
                 {count}
               </span>
             )}

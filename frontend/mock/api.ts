@@ -232,8 +232,8 @@ function cookSteps(s: State, r: Recipe, servings: number, skip: number[]): CookS
 function recommend(s: State): RecommendResponse {
   // 알레르기: 가구 누구라도 알레르기인 재료가 (없어도 되는 재료 포함) 든 요리는 뺀다. 기피는 남기고 경고 + 0.1 감점
   const views = s.recipes.map((r) => ({ r, v: recipeView(s, r) }))
-  const allowed = views.filter(({ v }) => v.allergyWarnings.length === 0)
-  const items = allowed
+  const candidates = views.filter(({ r }) => s.feedback.get(r.id) !== 'DISLIKE')
+  const items = candidates
     .map(({ r, v }) => {
       const avoidWarnings = warnings(v.ingredients, (l) => l.avoidOf)
       const known = v.ingredients.filter((i) => i.status !== 'UNKNOWN' && !i.optional)
@@ -244,11 +244,15 @@ function recommend(s: State): RecommendResponse {
         recipeId: r.id, name: r.name, cookTimeMin: r.cookTimeMin, difficulty: r.difficulty, score: Math.round((coverage + expiring.length * 0.1 - avoidWarnings.length * 0.1) * 100) / 100, coverage,
         missing: known.length - ok.length, missingNames: known.filter((i) => i.status !== 'HAVE').map((i) => i.name), expiringUsed: expiring.map((i) => i.name),
         unknownNames: v.ingredients.filter((i) => i.status === 'UNKNOWN').map((i) => i.name), liked: s.feedback.get(r.id) === 'LIKE', avoidWarnings,
+        allergic: v.allergyWarnings.length > 0,
       }
     })
-    .sort((a, b) => b.score - a.score)
+    // 백엔드와 같이: 부족 2개 이하 · 가진 재료를 하나라도 쓰는 요리만 후보, 그중 알레르기가 든 것을 빼고 그 수를 알린다
+    .filter((i) => i.missing <= 2 && i.coverage > 0)
+  const excludedForAllergy = items.filter((i) => i.allergic).length
+  const shown = items.filter((i) => !i.allergic).sort((a, b) => b.score - a.score).map(({ allergic: _a, ...i }) => i)
   const expiringSoon = pantry(s).filter((p) => p.daysLeft !== null && p.daysLeft <= 3).map((p) => ({ ingredientId: p.ingredientId, name: p.ingredientName, daysLeft: p.daysLeft! }))
-  return { items, expiringSoon, needMore: items.length < 5, excludedForAllergy: views.length - allowed.length }
+  return { items: shown, expiringSoon, needMore: shown.length < 5, excludedForAllergy }
 }
 
 function newJob(s: State, type: Job['type'], result: Job['result'], model = 'gemma4:26b'): JobRow {
@@ -370,18 +374,31 @@ on('POST', '/api/pantry/lots/:id/(consume|discard)', ({ s, body, path }, [lotId]
 
 // 되돌리기: 백엔드 규칙을 단순하게 흉내 (24시간 안 · 한 번만 · 요리에서 나온 사용은 요리 단위)
 const CANCEL_WINDOW = 24 * 3600_000
-const undo = (s: State, kind: 'event' | 'cook', id: string | undefined) => {
+const undo = (s: State, kind: 'event' | 'cook', id: string | undefined): LotRow | undefined => {
   const h = s.history.find((x) => x.id === Number(id) && (kind === 'cook') === (x.kind === 'COOK'))
   if (!h) throw notFound('기록')
   if (h.canceledAt) throw new HttpError(409, 'ALREADY_CANCELED', '이미 취소한 기록이에요')
   if (Date.now() - Date.parse(h.at) > CANCEL_WINDOW) throw new HttpError(409, 'CANCEL_EXPIRED', '24시간이 지나 취소할 수 없어요')
+  let last: LotRow | undefined
   for (const r of h.restore) {
     const l = s.lots.find((x) => x.id === r.lotId)
-    if (l) l.qtyRemaining += r.amount
+    if (l) {
+      l.qtyRemaining += r.amount
+      last = l
+    }
   }
   h.canceledAt = iso(new Date())
+  return last
 }
-on('POST', '/api/pantry/events/:id/cancel', ({ s }, [id]) => void undo(s, 'event', id))
+/** 실제 응답(LotResponse)과 같은 모양. 가짜 데이터는 처음 양을 따로 두지 않아 qtyInitial은 되돌린 뒤의 양으로 둔다 */
+const lotResponse = (s: State, l: LotRow) => ({
+  id: l.id, ingredientId: l.ingredientId, ingredientName: s.ingredients.find((i) => i.id === l.ingredientId)?.name ?? null, qtyInitial: l.qtyRemaining,
+  qtyRemaining: l.qtyRemaining, unit: l.unit, purchasedAt: l.purchasedAt, expiresAt: l.expiresAt, daysLeft: daysLeft(l.expiresAt), status: 'ACTIVE', source: l.source,
+})
+on('POST', '/api/pantry/events/:id/cancel', ({ s }, [id]) => {
+  const lot = undo(s, 'event', id)
+  return lot ? lotResponse(s, lot) : undefined
+})
 on('POST', '/api/cook-logs/:id/cancel', ({ s }, [id]) => void undo(s, 'cook', id))
 on('GET', '/api/pantry/history', ({ s, query }): HistoryEntry[] =>
   s.history.slice(0, Math.min(Number(query.get('limit')) || 30, 100)).map(({ restore: _r, ...h }) => ({
