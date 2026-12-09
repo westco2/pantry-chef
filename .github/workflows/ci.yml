@@ -1,4 +1,4 @@
-# 푸시 · PR마다: 백엔드 테스트(실제 Postgres를 Testcontainers로, AI는 가짜 모델) + 화면 타입 검사 · 린트 · 빌드
+# 푸시 · PR마다: 백엔드 테스트(실제 Postgres를 Testcontainers로, AI는 가짜 모델) + 화면 타입 검사 · 린트 · 테스트 · 빌드
 name: CI
 
 on:
@@ -47,4 +47,5 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci
       - run: npm run lint
+      - run: npm test
       - run: npm run build

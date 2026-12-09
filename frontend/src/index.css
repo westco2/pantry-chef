@@ -75,11 +75,13 @@ a { color: var(--accent); }
 
 /* 입력 */
 label { display: flex; flex-direction: column; gap: 4px; font-size: 0.875rem; color: var(--muted); }
-input, select {
-  font: inherit; color: var(--text); background: var(--surface);
+/* iOS Safari는 글자가 16px보다 작은 입력칸에 초점이 가면 화면을 확대한다. label(14px)을 물려받지 않게 16px 이상으로 둔다.
+   줄 높이 22px: 22 + 위아래 여백 20 + 테두리 2 = 44px로 날짜 · 선택 칸 높이와 맞춘다. (검사: tests/input-font-size.test.mjs) */
+input, select, textarea {
+  font: inherit; font-size: max(16px, 1rem); line-height: 22px; color: var(--text); background: var(--surface);
   border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; min-height: 44px; width: 100%;
 }
-input:focus, select:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
 /* iOS Safari: 날짜 · 선택 칸은 자체 최소 너비 · 높이 · 가운데 정렬이 있어 width: 100%여도 칸 밖으로 나간다.
    기본 모양을 끄고 다른 입력 칸과 같은 높이 · 왼쪽 정렬로 맞춘다. */
 input[type='date'], select { -webkit-appearance: none; appearance: none; min-width: 0; display: block; }

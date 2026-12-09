@@ -8,6 +8,7 @@
     "dev:mock": "MOCK_API=1 vite",
     "build": "tsc -b && vite build",
     "lint": "oxlint",
+    "test": "node --test \"tests/**/*.test.mjs\"",
     "preview": "vite preview"
   },
   "dependencies": {
