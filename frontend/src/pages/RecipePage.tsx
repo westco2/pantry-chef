@@ -41,32 +41,35 @@ export function RecipePage() {
         ← 요리
       </Link>
       <h1>{r.name}</h1>
-      <p className="muted small">
-        {[r.cookTimeMin && `${r.cookTimeMin}분`, r.difficulty, r.model].filter(Boolean).join(' · ')}
-      </p>
-
-      {r.allergyWarnings.length > 0 && (
-        <section className="card alert-bad" role="alert">
-          <p>{`알레르기 주의: ${r.allergyWarnings.map((w) => `${w.name} (${w.who.join(', ')})`).join(', ')}`}</p>
-        </section>
-      )}
-
-      <section className="card summary-row">
-        <div className="stepper" role="group" aria-label="인분">
-          <button type="button" aria-label="1인분 줄이기" disabled={r.servings <= 1} onClick={() => setServings(r.servings - 1)}>
-            −
-          </button>
-          <span>{r.servings}인분</span>
-          <button type="button" aria-label="1인분 늘리기" disabled={r.servings >= 8} onClick={() => setServings(r.servings + 1)}>
-            +
-          </button>
-        </div>
-        <p className="small">
-          <span className="ok-text">있음 {r.summary.have}</span> · <span className="warn-text">모자람 {r.summary.shortage}</span>{' '}
-          · <span className="error">없음 {r.summary.missing}</span>
-          {r.summary.unknown > 0 && <span className="muted"> · 확인 필요 {r.summary.unknown}</span>}
+      {/* 묶음 사이 간격은 .stack 하나로 준다(B6239). 안의 카드에 margin을 따로 주지 않는다. (검사: tests/block-spacing.test.mjs) */}
+      <div className="stack">
+        <p className="muted small">
+          {[r.cookTimeMin && `${r.cookTimeMin}분`, r.difficulty, r.model].filter(Boolean).join(' · ')}
         </p>
-      </section>
+
+        {r.allergyWarnings.length > 0 && (
+          <section className="card alert-bad" role="alert">
+            <p>{`알레르기 주의: ${r.allergyWarnings.map((w) => `${w.name} (${w.who.join(', ')})`).join(', ')}`}</p>
+          </section>
+        )}
+
+        <section className="card summary-row">
+          <div className="stepper" role="group" aria-label="인분">
+            <button type="button" aria-label="1인분 줄이기" disabled={r.servings <= 1} onClick={() => setServings(r.servings - 1)}>
+              −
+            </button>
+            <span>{r.servings}인분</span>
+            <button type="button" aria-label="1인분 늘리기" disabled={r.servings >= 8} onClick={() => setServings(r.servings + 1)}>
+              +
+            </button>
+          </div>
+          <p className="small">
+            <span className="ok-text">있음 {r.summary.have}</span> · <span className="warn-text">모자람 {r.summary.shortage}</span>{' '}
+            · <span className="error">없음 {r.summary.missing}</span>
+            {r.summary.unknown > 0 && <span className="muted"> · 확인 필요 {r.summary.unknown}</span>}
+          </p>
+        </section>
+      </div>
 
       <h2>재료</h2>
       <ul className="list">
@@ -75,6 +78,7 @@ export function RecipePage() {
         ))}
       </ul>
 
+      {/* 장보기 · 요리하기는 한 .stack 안에 둔다: 단추끼리, 펼친 카드와 단추 사이가 같은 간격 (B6239) */}
       <div className="stack" style={{ marginTop: 12 }}>
         {added ? (
           <section className="card stack">
@@ -97,15 +101,14 @@ export function RecipePage() {
           </button>
         )}
         {toShopping.error && <p className="error small">{errorMessage(toShopping.error)}</p>}
+        {cooking ? (
+          <CookPanel recipeId={r.id} servings={r.servings} onClose={() => setCooking(false)} />
+        ) : (
+          <button type="button" className="wide" onClick={() => setCooking(true)}>
+            이 요리 만들었어요 (냉장고에서 재료 빼기)
+          </button>
+        )}
       </div>
-
-      {cooking ? (
-        <CookPanel recipeId={r.id} servings={r.servings} onClose={() => setCooking(false)} />
-      ) : (
-        <button type="button" className="wide" onClick={() => setCooking(true)}>
-          이 요리 만들었어요 (냉장고에서 재료 빼기)
-        </button>
-      )}
 
       <Feedback recipeId={r.id} />
 
