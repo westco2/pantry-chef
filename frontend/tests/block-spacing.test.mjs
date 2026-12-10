@@ -168,7 +168,8 @@ test('기록 화면: 처리 시간 설명과 모델 표(또는 빈 글)가 한 .
   assert.ok(stack, '모델 표(.table-wrap)가 .stack의 바로 아래 자식이 아니다');
   assert.ok(stack.children.some(isLatencyNote), '처리 시간 설명이 모델 표와 같은 .stack 안에 없다: 설명과 표가 간격 없이 붙는다');
   assert.ok(stack.children.some(isModelEmpty), "기록이 없을 때의 '아직 기록이 없어요' 글이 표와 같은 .stack 안에 없다");
-  assert.equal(stack.children.length, 3, `처리 시간 .stack의 자식이 ${stack.children.length}개다: ${stack.children.map((c) => c.name).join(', ')}`);
+  // 넷째 자식은 모델 기록을 못 불러왔을 때의 오류 글(ai.error, B7453). 자리 · 조건은 error-spacing.test.mjs가 본다
+  assert.equal(stack.children.length, 4, `처리 시간 .stack의 자식이 ${stack.children.length}개다: ${stack.children.map((c) => c.name).join(', ')}`);
 });
 
 test('기록 화면: .stack을 .stack으로 또 감싸지 않는다', () => {

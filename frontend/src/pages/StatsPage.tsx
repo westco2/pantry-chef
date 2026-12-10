@@ -71,6 +71,7 @@ export function StatsPage() {
       <h2>AI 모델</h2>
       <div className="stack">
         <p className="muted small">처리 시간은 모델을 메모리에 올리는 시간을 뺀 값이에요.</p>
+        {ai.error && <p className="error">{errorMessage(ai.error)}</p>}
         {ai.data?.models.length === 0 && <p className="muted small">아직 기록이 없어요.</p>}
         {ai.data && ai.data.models.length > 0 && (
           <div className="table-wrap">
