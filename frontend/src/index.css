@@ -225,15 +225,12 @@ tr:last-child td { border-bottom: none; }
 .history-row.canceled b { text-decoration: line-through; font-weight: 500; }
 .history-expired { font-size: 0.75rem; white-space: nowrap; }
 
-/* 유통기한 알림 배너 · 냉장고 탭 배지 */
-.expiry-banner {
-  display: flex; align-items: flex-start; gap: 8px; margin-bottom: 12px; padding: 10px 12px;
-  background: var(--warn-soft); border: 1px solid var(--warn); border-radius: var(--radius); color: var(--text);
-}
-.expiry-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; overflow-wrap: anywhere; }
-.expiry-text p { margin: 0; }
-.expiry-text b { color: var(--warn); }
-.expiry-text a { color: var(--warn); font-weight: 600; }
+/* 유통기한 한 줄 요약(냉장고 화면 제목 아래) · 냉장고 탭 배지 (B6236)
+   요약은 목록 칩과 같은 연한 칩(지남 = bad, 3일 안 = warn)만 쓴다. 상자 · 진한 바탕 · 강조 테두리 없이 제목보다 조용하게.
+   320px에서도 한 줄: 칩은 줄바꿈하지 않고, 넘치면 말줄임. 칩이 inline이라 말줄임이 글자 단위로 걸린다. (검사: tests/expiry-summary.test.mjs) */
+.expiry-summary { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
+.expiry-counts { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 28px; }
+.expiry-counts .chip + .chip { margin-left: 6px; }
 .expiry-close { flex-shrink: 0; min-height: 36px; padding: 4px 8px; color: var(--muted); font-size: 0.875rem; }
 .tab-badge {
   display: inline-block; min-width: 1.25em; margin-left: 4px; padding: 0 5px; border-radius: 999px;
