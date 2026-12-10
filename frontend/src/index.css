@@ -55,8 +55,17 @@ a { color: var(--accent); }
   background: var(--surface); border-top: 1px solid var(--border);
   padding-bottom: env(safe-area-inset-bottom);
 }
-.tab { flex: 1; max-width: 187px; text-align: center; padding: 14px 0; color: var(--muted); text-decoration: none; font-weight: 600; }
-.tab.active { color: var(--accent); }
+/* 고른 탭: 초록 글자와 회색 글자는 밝기가 거의 같아(1.02:1, 다크 1.15:1) 색만으로는 색약이면 못 가른다.
+   그래서 탭 막대 윗선에 걸친 막대 하나를 더한다(B6237). 절대 위치라 고르고 바꿔도 탭 높이 · 글자 · 배지가 움직이지 않고,
+   굵기도 바꾸지 않는다(글자 폭이 달라지면 배지가 밀린다). 선택자는 NavLink가 붙이는 aria-current에 건다:
+   화면에 보이는 고른 탭과 스크린리더가 읽는 현재 탭이 늘 같다. ::after는 누름 영역(#50)에 남겨 둔다.
+   (검사: tests/tab-indicator.test.mjs) */
+.tab { position: relative; flex: 1; max-width: 187px; text-align: center; padding: 14px 0; color: var(--muted); text-decoration: none; font-weight: 600; }
+.tab[aria-current='page'] { color: var(--accent); }
+.tab[aria-current='page']::before {
+  content: ''; position: absolute; top: -1px; left: 0; right: 0; margin: 0 auto; width: 40px; height: 4px;
+  border-radius: 0 0 4px 4px; background: var(--accent);
+}
 
 .auth { max-width: 420px; margin: 0 auto; padding: 48px 16px; display: flex; flex-direction: column; gap: 16px; }
 .auth h1 { margin: 0; }
