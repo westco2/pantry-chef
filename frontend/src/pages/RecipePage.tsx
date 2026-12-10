@@ -105,7 +105,7 @@ export function RecipePage() {
           <CookPanel recipeId={r.id} servings={r.servings} onClose={() => setCooking(false)} />
         ) : (
           <button type="button" className="wide" onClick={() => setCooking(true)}>
-            이 요리 만들었어요 (냉장고에서 재료 빼기)
+            이 요리 만들었어요
           </button>
         )}
       </div>
