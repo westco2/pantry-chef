@@ -18,54 +18,57 @@ export function SettingsPage() {
   const logout = useLogout()
   const [copied, setCopied] = useState(false)
 
+  // 카드 사이 간격은 .stack 하나로 준다(B6239). 카드에 margin을 따로 주지 않는다. (검사: tests/block-spacing.test.mjs)
   return (
     <>
       <h1>설정</h1>
-      <section className="card stack">
-        <h2>{household.data?.name ?? '가구'}</h2>
-        {household.data && (
-          <>
-            <p className="small">
-              함께 쓰는 사람: {household.data.members.map((m) => m.displayName).join(', ')}
-            </p>
-            <div className="row">
-              <span className="small">초대 코드</span>
-              <code className="mono invite">{household.data.inviteCode}</code>
-              <button
-                type="button"
-                className="ghost"
-                onClick={() =>
-                  navigator.clipboard?.writeText(household.data.inviteCode).then(() => {
-                    setCopied(true)
-                    setTimeout(() => setCopied(false), 1500)
-                  })
-                }
-              >
-                {copied ? '복사됨' : '복사'}
-              </button>
-            </div>
-          </>
-        )}
-      </section>
+      <div className="stack">
+        <section className="card stack">
+          <h2>{household.data?.name ?? '가구'}</h2>
+          {household.data && (
+            <>
+              <p className="small">
+                함께 쓰는 사람: {household.data.members.map((m) => m.displayName).join(', ')}
+              </p>
+              <div className="row">
+                <span className="small">초대 코드</span>
+                <code className="mono invite">{household.data.inviteCode}</code>
+                <button
+                  type="button"
+                  className="ghost"
+                  onClick={() =>
+                    navigator.clipboard?.writeText(household.data.inviteCode).then(() => {
+                      setCopied(true)
+                      setTimeout(() => setCopied(false), 1500)
+                    })
+                  }
+                >
+                  {copied ? '복사됨' : '복사'}
+                </button>
+              </div>
+            </>
+          )}
+        </section>
 
-      <Link to="/stats" className="list-row">
-        <span>
-          <b>기록</b>
-          <span className="small block muted">버린 재료, 영수증 고친 비율, AI 모델 성능</span>
-        </span>
-        <span className="muted">›</span>
-      </Link>
+        <Link to="/stats" className="list-row">
+          <span>
+            <b>기록</b>
+            <span className="small block muted">버린 재료, 영수증 고친 비율, AI 모델 성능</span>
+          </span>
+          <span className="muted">›</span>
+        </Link>
 
-      <PreferencesCard />
+        <PreferencesCard />
 
-      <AiSettingsCard />
+        <AiSettingsCard />
 
-      <section className="card stack">
-        <p className="small muted">{me.data?.email}</p>
-        <button type="button" onClick={() => logout.mutate()} disabled={logout.isPending}>
-          로그아웃
-        </button>
-      </section>
+        <section className="card stack">
+          <p className="small muted">{me.data?.email}</p>
+          <button type="button" onClick={() => logout.mutate()} disabled={logout.isPending}>
+            로그아웃
+          </button>
+        </section>
+      </div>
     </>
   )
 }

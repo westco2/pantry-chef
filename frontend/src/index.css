@@ -255,7 +255,8 @@ tr:last-child td { border-bottom: none; }
 }
 
 /* 알레르기 · 기피 */
-.alert-bad { border-color: var(--bad); background: var(--bad-soft); color: var(--bad); font-weight: 700; margin-bottom: 12px; }
+/* 레시피 화면의 .stack 안에 있어 아래 간격은 .stack이 준다. margin을 더하면 간격이 두 배가 된다 (B6239) */
+.alert-bad { border-color: var(--bad); background: var(--bad-soft); color: var(--bad); font-weight: 700; }
 .alert-bad p { margin: 0; }
 .pref-chip { display: inline-flex; align-items: center; gap: 2px; padding-right: 2px; }
 .pref-chip button { min-height: 28px; min-width: 28px; padding: 0 6px; border: none; background: transparent; color: inherit; font-size: 1rem; line-height: 1; }
