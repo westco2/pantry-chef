@@ -201,7 +201,8 @@ details.excluded summary { cursor: pointer; color: var(--muted); padding: 8px 0;
 .ingredient-row { display: flex; flex-direction: column; gap: 6px; }
 .steps { margin: 0; padding-left: 1.4em; display: flex; flex-direction: column; gap: 10px; }
 .steps li { padding-left: 4px; }
-.add-row { flex-wrap: nowrap; margin-bottom: 12px; }
+/* 장보기 '살 것 추가': 입력 줄(.row.tight)과 그 오류 글을 .stack으로 쌓고, 아래 목록 · 안내와도 같은 12px로 띄운다 (B6871) */
+.add-row { margin-bottom: 12px; }
 .add-row button { flex-shrink: 0; }
 .shop { padding: 4px 4px 4px 14px; }
 .check { flex-direction: row; align-items: center; gap: 12px; color: var(--text); font-size: 1rem; flex: 1; min-height: 44px; cursor: pointer; }
