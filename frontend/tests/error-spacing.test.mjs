@@ -1,6 +1,7 @@
 // 오류 글은 목록 · 이웃 묶음과 같은 .stack 안에 두어 묶음 간격 12px로 떨어지게 한다 (B6871, 규칙은 B6239).
 // 예전에는 장보기 · AI 추천 화면의 오류 글(<p className="error">)이 .stack 밖에 맨몸으로 놓여 목록 바로 위 · 아래에 0px로 붙었고,
 // 장보기 '살 것 추가'의 오류 글은 줄바꿈 없는 입력 줄(.row) 안에 있어 추가 단추 옆으로 끼어들었다.
+// 기록 화면의 'AI 모델' 묶음은 모델 기록(/api/ai/stats)을 못 불러와도 오류 글 없이 처리 시간 설명만 보였다 (B7453).
 // 오류가 없을 때 배치는 그대로여야 한다: 빈 목록(<ul>)이 .stack 안에 남으면 보이지 않는 12px가 생기고,
 // .stack 안의 묶음이 자기 위 · 아래 margin을 가지면 간격이 24px(두 배)가 된다.
 // 화면 소스와 src/index.css를 정적으로 읽어 검사한다. 새 의존성 없이 Node 내장 시험 도구만 쓴다: `npm test`
@@ -15,6 +16,7 @@ const code = (src) => src.replace(/\{\s*\/\*[\s\S]*?\*\/\s*\}/g, '').replace(/\/
 const shoppingSrc = code(read('../src/pages/ShoppingPage.tsx'));
 const suggestSrc = code(read('../src/pages/SuggestPage.tsx'));
 const jobProgressSrc = code(read('../src/components/JobProgress.tsx'));
+const statsSrc = code(read('../src/pages/StatsPage.tsx'));
 const rules = parseRules(read('../src/index.css'));
 
 const GAP = '12px'; // 묶음 사이 간격 (.stack의 gap)
@@ -101,6 +103,7 @@ const childHas = (text) => (child) => child.raw.includes(text) || child.inner.in
 const shoppingBody = functionBody(shoppingSrc, 'ShoppingPage');
 const addItemBody = functionBody(shoppingSrc, 'AddItem');
 const suggestBody = functionBody(suggestSrc, 'SuggestPage');
+const statsBody = functionBody(statsSrc, 'StatsPage');
 
 /** 장보기: 오류 글 · 살 것 목록이 함께 놓인 .stack */
 const shoppingStack = () => stacksIn(shoppingBody).find((s) => s.children.some(childHas('toBuy.map')));
@@ -108,6 +111,9 @@ const shoppingStack = () => stacksIn(shoppingBody).find((s) => s.children.some(c
 const addItemStack = () => stacksIn(addItemBody).find((s) => s.children.some(isError));
 /** AI 추천: 오류 글 · 기다림 카드 · 요리 목록이 함께 놓인 .stack */
 const suggestStack = () => stacksIn(suggestBody).find((s) => s.children.some(isError));
+/** 기록: 처리 시간 설명 · 모델 표가 함께 놓인 .stack ('AI 모델' 묶음) */
+const isLatencyNote = childHas('처리 시간은');
+const statsModelStack = () => stacksIn(statsBody).find((s) => s.children.some(isLatencyNote));
 
 test('장보기: 목록 오류 · 체크/삭제 오류 글이 살 것 목록과 같은 .stack의 바로 아래 자식이다', () => {
   const stack = shoppingStack();
@@ -161,6 +167,18 @@ test('AI 추천: .stack 안의 묶음은 모두 조건부라 오류가 없을 �
     assert.match(before, /&&\s*\(?\s*$/, `${child.raw}는 늘 그려져 다른 묶음이 없을 때도 12px 자리를 차지한다`);
     prevEnd = child.end;
   }
+});
+
+test('기록: AI 모델 기록 오류 글(ai.error)이 처리 시간 설명과 같은 .stack 안, 설명 바로 뒤에 있다', () => {
+  const stack = statsModelStack();
+  assert.ok(stack, "처리 시간 설명이 .stack의 바로 아래 자식이 아니다: 'AI 모델' 묶음을 찾지 못했다");
+  const note = stack.children.findIndex(isLatencyNote);
+  const error = stack.children.findIndex((c) => isError(c) && childHas('errorMessage(ai.error)')(c));
+  assert.ok(error >= 0, '모델 기록을 못 불러온 오류 글(ai.error)이 처리 시간 설명과 같은 .stack 안에 없다: 오류가 나도 설명만 보인다');
+  assert.equal(error, note + 1, `오류 글이 처리 시간 설명 바로 뒤가 아니라 .stack의 ${error + 1}번째 자식이다 (설명은 ${note + 1}번째)`);
+  // 오류가 없을 때(설명 → 표)는 전과 같아야 한다: 늘 그리는 오류 글은 빈 <p>로 12px 자리를 하나 더 차지한다
+  const before = statsBody.slice(stack.children[note].end, stack.children[error].start);
+  assert.match(before, /\{\s*ai\.error\s*&&\s*\(?\s*$/, '오류 글을 ai.error가 있을 때만 그리지 않는다: 오류가 없을 때도 설명 아래에 12px 자리가 생긴다');
 });
 
 test('.stack은 세로 flex이고 묶음 사이를 gap 12px로 준다', () => {
@@ -231,6 +249,7 @@ test('오류 글이 놓인 .stack 바로 아래 묶음에는 위 · 아래 margi
     ['장보기 목록', shoppingStack()],
     ['장보기 살 것 추가', addItemStack()],
     ['AI 추천', suggestStack()],
+    ['기록 AI 모델', statsModelStack()],
   ];
   const bad = [];
   for (const [where, stack] of groups) {
