@@ -113,6 +113,14 @@ button:disabled { opacity: 0.5; cursor: default; }
 .ghost { background: transparent; border-color: transparent; color: var(--accent); padding: 8px 10px; }
 .link { background: none; border: none; color: var(--accent); padding: 4px 0; min-height: 0; font-weight: 500; }
 .wide { width: 100%; }
+/* 누름 영역 (B6238): 작은 단추 · 링크는 보이는 크기를 그대로 두고, 투명한 ::after로 누르는 자리만 가운데 기준 44×44px 이상으로 넓힌다.
+   inset의 %는 위아래가 높이, 좌우가 너비 기준이라, 44px보다 작은 방향으로만 (44 - 크기) / 2씩 나간다.
+   나란히 놓인 것은 넓힌 자리가 서로 닿기만 하고 겹치지 않게 간격을 맞춘다: 묶음 줄 · 이유 칩 8px, 알레르기 칩 줄 10px.
+   (검사: tests/hit-area.test.mjs) */
+.back, .lot-action, .expiry-close, .chip-button, .pref-chip button { position: relative; }
+.back::after, .lot-action::after, .expiry-close::after, .chip-button::after, .pref-chip button::after {
+  content: ''; position: absolute; inset: min(0px, calc(50% - 22px));
+}
 
 .segmented { display: flex; background: var(--border); border-radius: 10px; padding: 3px; }
 .segmented button { flex: 1; border: none; background: transparent; min-height: 38px; }
@@ -130,7 +138,7 @@ button:disabled { opacity: 0.5; cursor: default; }
   background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
   padding: 12px 14px; color: var(--text); text-decoration: none; font-weight: 400; text-align: left; min-height: 52px;
 }
-.lots { list-style: none; margin: 4px 0 4px; padding: 0 14px; display: flex; flex-direction: column; gap: 4px; color: var(--muted); }
+.lots { list-style: none; margin: 4px 0 4px; padding: 0 14px; display: flex; flex-direction: column; gap: 8px; color: var(--muted); }
 
 /* 영수증 확인 */
 .back { display: inline-block; margin-bottom: 4px; text-decoration: none; font-size: 0.9rem; }
@@ -251,6 +259,7 @@ tr:last-child td { border-bottom: none; }
 .alert-bad p { margin: 0; }
 .pref-chip { display: inline-flex; align-items: center; gap: 2px; padding-right: 2px; }
 .pref-chip button { min-height: 28px; min-width: 28px; padding: 0 6px; border: none; background: transparent; color: inherit; font-size: 1rem; line-height: 1; }
+.pref-group > .row { row-gap: 10px; }
 .pref-tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
 .pref-tags .chip { white-space: normal; }
 .pref-others { border-top: 1px solid var(--border); padding-top: 12px; }
