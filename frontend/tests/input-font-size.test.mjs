@@ -4,6 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { parseRules, splitTopLevel } from './css-rules.mjs';
 
 const MIN_PX = 16;
 const ROOT_PX = 16; // :root { font-size: 16px }
@@ -12,74 +13,6 @@ const FIELDS = ['input', 'select', 'textarea'];
 const NO_TEXT_TYPES = ['checkbox', 'radio', 'range', 'color'];
 
 const css = readFileSync(new URL('../src/index.css', import.meta.url), 'utf8');
-
-/** CSS를 { selectors, decls } 규칙 목록으로 편다. @media · @supports 안도 펼치고, @keyframes 등은 건너뛴다. */
-function parseRules(source) {
-  const text = source.replace(/\/\*[\s\S]*?\*\//g, '');
-  const rules = [];
-  let i = 0;
-  const walk = (end) => {
-    while (i < end) {
-      const open = text.indexOf('{', i);
-      if (open < 0 || open >= end) return;
-      const prelude = text.slice(i, open).trim();
-      let depth = 1;
-      let j = open + 1;
-      while (j < end && depth > 0) {
-        if (text[j] === '{') depth++;
-        else if (text[j] === '}') depth--;
-        j++;
-      }
-      const close = j - 1;
-      if (prelude.startsWith('@')) {
-        if (/^@(media|supports|layer|container)\b/.test(prelude)) {
-          i = open + 1;
-          walk(close);
-        }
-      } else {
-        rules.push({ selectors: splitTopLevel(prelude, ','), decls: parseDecls(text.slice(open + 1, close)) });
-      }
-      i = close + 1;
-    }
-  };
-  walk(text.length);
-  return rules;
-}
-
-/** 괄호 · 대괄호 · 따옴표 밖의 구분자로만 자른다 (url(...)의 ; · :is(a, b)의 , 보호). */
-function splitTopLevel(s, sep) {
-  const parts = [];
-  let depth = 0;
-  let quote = null;
-  let start = 0;
-  for (let k = 0; k < s.length; k++) {
-    const c = s[k];
-    if (quote) {
-      if (c === quote) quote = null;
-    } else if (c === '"' || c === "'") quote = c;
-    else if (c === '(' || c === '[') depth++;
-    else if (c === ')' || c === ']') depth--;
-    else if (c === sep && depth === 0) {
-      parts.push(s.slice(start, k).trim());
-      start = k + 1;
-    }
-  }
-  parts.push(s.slice(start).trim());
-  return parts.filter(Boolean);
-}
-
-function parseDecls(body) {
-  return splitTopLevel(body, ';')
-    .map((d) => {
-      const colon = d.indexOf(':');
-      if (colon < 0) return null;
-      return {
-        prop: d.slice(0, colon).trim().toLowerCase(),
-        value: d.slice(colon + 1).replace(/!important/i, '').trim(),
-      };
-    })
-    .filter(Boolean);
-}
 
 /** 선택자의 대상(마지막 복합 선택자)이 입력칸이면 그 요소 이름을, 아니면 null. */
 function targetField(selector) {

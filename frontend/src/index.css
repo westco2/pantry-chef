@@ -138,7 +138,8 @@ button:disabled { opacity: 0.5; cursor: default; }
 .ingredient { justify-content: space-between; gap: 8px; font-size: 1.1rem; padding: 8px 12px; background: var(--accent-soft); border-color: transparent; color: var(--text); }
 .ingredient .change { color: var(--accent); font-weight: 500; }
 .ingredient.empty { background: var(--warn-soft); color: var(--warn); }
-.line-fields { display: grid; grid-template-columns: 1fr 88px 1.4fr; gap: 8px; }
+/* 수량 · 단위 · 유통기한. 날짜 열은 200px 아래로 줄지 않는다: '2026. 12. 20.'(한국어 형식)이 잘리지 않게 (B6235, 검사: tests/line-fields-layout.test.mjs) */
+.line-fields { display: grid; grid-template-columns: 1fr 88px minmax(200px, 1.4fr); gap: 8px; }
 .line-actions { display: flex; justify-content: flex-end; margin: -4px -8px -6px 0; }
 .excluded-line { flex-direction: row; justify-content: space-between; align-items: center; color: var(--muted); padding: 6px 6px 6px 14px; }
 details.excluded { margin: 12px 0; }
@@ -163,9 +164,11 @@ details.excluded summary { cursor: pointer; color: var(--muted); padding: 8px 0;
 @keyframes spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .spinner { animation-duration: 3s; } }
 
-@media (max-width: 380px) {
+/* 휴대폰(가장 넓은 430px에 여유를 두어 480px까지): 수량 · 단위가 윗줄, 날짜가 아랫줄 전체.
+   세 칸이면 390px 폰의 날짜 칸이 131px뿐이라 날짜가 잘린다. 새 줄 양식은 칸이 둘뿐이라 :last-child가 아니라 셋째 칸(날짜)만 편다. */
+@media (max-width: 480px) {
   .line-fields { grid-template-columns: 1fr 80px; }
-  .line-fields label:last-child { grid-column: 1 / -1; }
+  .line-fields > :nth-child(3) { grid-column: 1 / -1; }
 }
 
 /* 요리 · 장보기 */
