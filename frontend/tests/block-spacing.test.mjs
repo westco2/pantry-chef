@@ -2,6 +2,7 @@
 // 예전에는 설정 화면의 카드들이 .stack 밖에 맨몸으로 놓여 카드끼리 0px로 붙었고, 레시피 화면의 '이 요리 만들었어요' 단추는
 // 장보기 단추의 .stack 밖에 있어 두 단추가 0px로 붙었다. 알레르기 경고 카드는 margin-bottom 12px를 따로 가져
 // .stack 안에 넣으면 간격이 24px(두 배)가 된다.
+// 기록 화면도 기간 글과 타일, 처리 시간 설명과 모델 표가 .stack 밖에 맨몸으로 놓여 0px로 붙었다 (B6870).
 // 화면 소스와 src/index.css를 정적으로 읽어 검사한다. 새 의존성 없이 Node 내장 시험 도구만 쓴다: `npm test`
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -14,6 +15,7 @@ const code = (src) => src.replace(/\{\s*\/\*[\s\S]*?\*\/\s*\}/g, '').replace(/\/
 const settingsSrc = code(read('../src/pages/SettingsPage.tsx'));
 const recipeSrc = code(read('../src/pages/RecipePage.tsx'));
 const cookPanelSrc = code(read('../src/components/CookPanel.tsx'));
+const statsSrc = code(read('../src/pages/StatsPage.tsx'));
 const rules = parseRules(read('../src/index.css'));
 
 const GAP = '12px'; // 묶음 사이 간격 (.stack의 gap)
@@ -102,6 +104,14 @@ const childHas = (text) => (child) => child.raw.includes(text) || child.inner.in
 // 화면마다 묶음이 놓여야 할 .stack과 그 바로 아래 자식
 const settingsBody = functionBody(settingsSrc, 'SettingsPage');
 const recipeBody = functionBody(recipeSrc, 'RecipePage');
+const statsBody = functionBody(statsSrc, 'StatsPage');
+
+// 기록 화면의 두 묶음: 기간 글 + 타일, 처리 시간 설명 + (빈 글 또는) 모델 표
+const isPeriod = childHas('stats.data.from');
+const isTiles = (c) => classesOf(c).includes('tiles');
+const isLatencyNote = childHas('처리 시간은');
+const isModelEmpty = childHas('아직 기록이 없어요');
+const isModelTable = (c) => classesOf(c).includes('table-wrap');
 
 test('설정 화면: 제목 아래 카드 5개가 모두 한 .stack의 바로 아래 자식이다', () => {
   const title = settingsBody.indexOf('<h1>설정</h1>');
@@ -143,6 +153,27 @@ test('레시피 화면: 시간 줄 · 알레르기 경고 · 인분 카드가 �
   assert.ok(stack, '알레르기 경고 카드(.alert-bad)가 .stack의 바로 아래 자식이 아니다');
   assert.ok(stack.children.some((c) => classesOf(c).includes('summary-row')), '인분 카드(.summary-row)가 경고 카드와 같은 .stack 안에 없다');
   assert.ok(stack.children.some((c) => /r\.cookTimeMin/.test(c.inner)), '시간 · 난이도 줄이 경고 카드와 같은 .stack 안에 없다');
+});
+
+test('기록 화면: 기간 글과 타일이 한 .stack의 바로 아래 자식이다', () => {
+  const stack = stackWithChild(stacksIn(statsBody), isTiles);
+  assert.ok(stack, '타일(.tiles)이 .stack의 바로 아래 자식이 아니다');
+  assert.ok(stack.children.some(isPeriod), '기간 글이 타일과 같은 .stack 안에 없다: 기간 글과 타일이 간격 없이 붙는다');
+  // 두 묶음만 감싼다: 아래의 '버린 재료' 제목 · 목록까지 넣으면 제목 margin이 gap과 겹친다
+  assert.equal(stack.children.length, 2, `기간 글 · 타일 .stack의 자식이 ${stack.children.length}개다: ${stack.children.map((c) => c.name).join(', ')}`);
+});
+
+test('기록 화면: 처리 시간 설명과 모델 표(또는 빈 글)가 한 .stack의 바로 아래 자식이다', () => {
+  const stack = stackWithChild(stacksIn(statsBody), isModelTable);
+  assert.ok(stack, '모델 표(.table-wrap)가 .stack의 바로 아래 자식이 아니다');
+  assert.ok(stack.children.some(isLatencyNote), '처리 시간 설명이 모델 표와 같은 .stack 안에 없다: 설명과 표가 간격 없이 붙는다');
+  assert.ok(stack.children.some(isModelEmpty), "기록이 없을 때의 '아직 기록이 없어요' 글이 표와 같은 .stack 안에 없다");
+  assert.equal(stack.children.length, 3, `처리 시간 .stack의 자식이 ${stack.children.length}개다: ${stack.children.map((c) => c.name).join(', ')}`);
+});
+
+test('기록 화면: .stack을 .stack으로 또 감싸지 않는다', () => {
+  const nested = stacksIn(statsBody).filter((s) => s.children.some(isStack));
+  assert.deepEqual(nested.map((s) => s.raw), [], '기록 화면에 .stack 바로 아래 .stack이 있다');
 });
 
 test('.stack은 세로 flex이고 묶음 사이를 gap 12px로 준다', () => {
@@ -205,6 +236,8 @@ test('.stack 바로 아래 묶음에는 위 · 아래 margin이 없다 (gap과 �
     ['설정 화면', stackWithChild(stacksIn(settingsBody), (c) => c.name === 'PreferencesCard')],
     ['레시피 화면 위쪽', stackWithChild(recipeStacks, (c) => classesOf(c).includes('alert-bad'))],
     ['레시피 화면 단추', stackWithChild(recipeStacks, childHas('사야 할 재료가 없어요'))],
+    ['기록 화면 기간 · 타일', stackWithChild(stacksIn(statsBody), isTiles)],
+    ['기록 화면 처리 시간 · 표', stackWithChild(stacksIn(statsBody), isModelTable)],
   ];
   const bad = [];
   for (const [where, stack] of groups) {

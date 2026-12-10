@@ -25,13 +25,15 @@ export function StatsPage() {
       {stats.error && <p className="error">{errorMessage(stats.error)}</p>}
       {stats.data && (
         <>
-          <p className="muted small">
-            {shortDate(stats.data.from)} ~ {shortDate(stats.data.to)}
-          </p>
-          <div className="tiles">
-            <Tile label="버린 비율" value={percent(stats.data.pantry.wasteRate)} hint={`버림 ${stats.data.pantry.lotsDiscarded} · 다 씀 ${stats.data.pantry.lotsUsedUp}`} />
-            <Tile label="영수증 고친 비율" value={percent(stats.data.receipts.editRate)} hint={`${stats.data.receipts.editedLines}/${stats.data.receipts.aiLines}줄`} />
-            <Tile label="요리" value={`${stats.data.cooking.cooks}번`} hint={`영수증 ${stats.data.receipts.confirmed}장`} />
+          <div className="stack">
+            <p className="muted small">
+              {shortDate(stats.data.from)} ~ {shortDate(stats.data.to)}
+            </p>
+            <div className="tiles">
+              <Tile label="버린 비율" value={percent(stats.data.pantry.wasteRate)} hint={`버림 ${stats.data.pantry.lotsDiscarded} · 다 씀 ${stats.data.pantry.lotsUsedUp}`} />
+              <Tile label="영수증 고친 비율" value={percent(stats.data.receipts.editRate)} hint={`${stats.data.receipts.editedLines}/${stats.data.receipts.aiLines}줄`} />
+              <Tile label="요리" value={`${stats.data.cooking.cooks}번`} hint={`영수증 ${stats.data.receipts.confirmed}장`} />
+            </div>
           </div>
 
           <h2>버린 재료</h2>
@@ -67,39 +69,41 @@ export function StatsPage() {
       )}
 
       <h2>AI 모델</h2>
-      <p className="muted small">처리 시간은 모델을 메모리에 올리는 시간을 뺀 값이에요.</p>
-      {ai.data?.models.length === 0 && <p className="muted small">아직 기록이 없어요.</p>}
-      {ai.data && ai.data.models.length > 0 && (
-        <div className="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>모델 · 작업</th>
-                <th>횟수</th>
-                <th>형식 OK</th>
-                <th>중앙값</th>
-                <th>고친 비율</th>
-              </tr>
-            </thead>
-            <tbody>
-              {ai.data.models.map((m) => (
-                <tr key={m.model + m.type}>
-                  <td>
-                    {m.model}
-                    <span className="block muted small">{TYPE_LABEL[m.type] ?? m.type}</span>
-                  </td>
-                  <td>
-                    {m.done}/{m.jobs}
-                  </td>
-                  <td>{percent(m.outputValidRate)}</td>
-                  <td>{seconds(m.p50LatencyMs)}</td>
-                  <td>{m.type === 'RECEIPT_PARSE' ? percent(m.receiptEditRate) : ''}</td>
+      <div className="stack">
+        <p className="muted small">처리 시간은 모델을 메모리에 올리는 시간을 뺀 값이에요.</p>
+        {ai.data?.models.length === 0 && <p className="muted small">아직 기록이 없어요.</p>}
+        {ai.data && ai.data.models.length > 0 && (
+          <div className="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>모델 · 작업</th>
+                  <th>횟수</th>
+                  <th>형식 OK</th>
+                  <th>중앙값</th>
+                  <th>고친 비율</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
+              </thead>
+              <tbody>
+                {ai.data.models.map((m) => (
+                  <tr key={m.model + m.type}>
+                    <td>
+                      {m.model}
+                      <span className="block muted small">{TYPE_LABEL[m.type] ?? m.type}</span>
+                    </td>
+                    <td>
+                      {m.done}/{m.jobs}
+                    </td>
+                    <td>{percent(m.outputValidRate)}</td>
+                    <td>{seconds(m.p50LatencyMs)}</td>
+                    <td>{m.type === 'RECEIPT_PARSE' ? percent(m.receiptEditRate) : ''}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
     </>
   )
 }
