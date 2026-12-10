@@ -40,7 +40,7 @@ export function CookPanel({ recipeId, servings, onClose }: { recipeId: number; s
   return (
     <section className="card stack">
       <h2>요리하기 · {servings}인분</h2>
-      <p className="muted small">유통기한이 가까운 것부터 빼요. 넣지 않은 재료는 체크를 풀어 주세요.</p>
+      <p className="muted small">냉장고에서 유통기한이 가까운 것부터 빼요. 넣지 않은 재료는 체크를 풀어 주세요.</p>
       {preview.error && <p className="error small">{errorMessage(preview.error)}</p>}
       <ul className="cook-steps">
         {preview.data?.steps.map((s) => (
