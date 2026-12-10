@@ -126,7 +126,7 @@ test('설정 화면: 제목 아래 카드 5개가 모두 한 .stack의 바로 �
 
   const expected = [
     ['가구 카드(초대 코드)', childHas('초대 코드')],
-    ['기록 줄(/stats)', (c) => c.name === 'Link' && /to="\/stats"/.test(c.raw)],
+    ['기록 줄(/settings/stats)', (c) => c.name === 'Link' && /to="\/settings\/stats"/.test(c.raw)],
     ['알레르기 · 기피 카드', (c) => c.name === 'PreferencesCard'],
     ['AI 모델 카드', (c) => c.name === 'AiSettingsCard'],
     ['로그아웃 카드', childHas('로그아웃')],

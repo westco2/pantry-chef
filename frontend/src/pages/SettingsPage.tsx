@@ -50,7 +50,7 @@ export function SettingsPage() {
           )}
         </section>
 
-        <Link to="/stats" className="list-row">
+        <Link to="/settings/stats" className="list-row">
           <span>
             <b>기록</b>
             <span className="small block muted">버린 재료, 영수증 고친 비율, AI 모델 성능</span>

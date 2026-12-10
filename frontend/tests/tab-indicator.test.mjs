@@ -25,6 +25,21 @@ const lastValue = (decls, prop) => decls.filter((d) => d.prop === prop).at(-1)?.
 /** AppLayout의 TABS 목록: [{ to, label }] */
 const tabs = [...layout.matchAll(/\{\s*to:\s*'([^']+)',\s*label:\s*'([^']+)'\s*\}/g)].map(([, to, label]) => ({ to, label }));
 
+/** router.tsx에서 화면 없이 <Navigate>로 넘기기만 하는 경로: [{ path, to, replace }] */
+const redirects = [...routerSource.matchAll(/\{\s*path:\s*'([^']+)',\s*element:\s*<Navigate\b([^>]*?)\/>\s*\}/g)].map(([, path, attrs]) => ({
+  path,
+  to: /\bto="([^"]+)"/.exec(attrs)?.[1],
+  replace: /\breplace\b/.test(attrs),
+}));
+
+/** path에서 탭 다섯 개를 NavLink로 그려 각 탭의 { label, attrs, current }를 돌려준다. */
+const renderTabs = (path) => {
+  const html = renderToStaticMarkup(
+    h(MemoryRouter, { initialEntries: [path] }, ...tabs.map((t) => h(NavLink, { key: t.to, to: t.to, className: 'tab' }, t.label))),
+  );
+  return [...html.matchAll(/<a\b([^>]*)>([^<]*)<\/a>/g)].map(([, attrs, label]) => ({ label, attrs, current: /aria-current="page"/.test(attrs) }));
+};
+
 test('고른 탭 위쪽에 강조색 막대(::before)가 있다', () => {
   const bar = declsOf(`${SELECTED}::before`);
   assert.ok(bar.length > 0, `${SELECTED}::before 규칙이 없다: 고른 탭이 색으로만 갈린다`);
@@ -78,22 +93,45 @@ test('탭 링크는 NavLink이고 end · aria-current를 덮어쓰지 않는다'
 });
 
 test('하위 경로에서도 그 탭 하나만 aria-current="page"를 받는다', () => {
-  // router.tsx의 경로(:id는 1로) + 아직 없는 냉장고 하위 경로. 첫 마디가 탭과 같은 경로만 본다(/stats · /household 등은 탭이 없다).
-  const paths = [...routerSource.matchAll(/path:\s*'([^']+)'/g)].map(([, p]) => p.replace(/:\w+/g, '1'));
+  // router.tsx의 화면 경로(:id는 1로) + 아직 없는 냉장고 하위 경로. 첫 마디가 탭과 같은 경로만 본다(/household · /login 등은 탭이 없다).
+  // <Navigate>로 넘기기만 하는 경로(/ · /stats · *)는 화면이 없어 뺀다: 넘긴 뒤의 주소는 아래 넘김 시험이 본다.
+  const redirectPaths = new Set(redirects.map((r) => r.path));
+  const paths = [...routerSource.matchAll(/path:\s*'([^']+)'/g)]
+    .map(([, p]) => p)
+    .filter((p) => !redirectPaths.has(p))
+    .map((p) => p.replace(/:\w+/g, '1'));
   paths.push('/pantry/1');
   const first = (p) => '/' + p.split('/')[1];
   const checked = [];
   for (const path of paths) {
     const owner = tabs.find((t) => t.to === first(path));
     if (!owner) continue;
-    const html = renderToStaticMarkup(
-      h(MemoryRouter, { initialEntries: [path] }, ...tabs.map((t) => h(NavLink, { key: t.to, to: t.to, className: 'tab' }, t.label))),
-    );
-    const current = [...html.matchAll(/<a\b([^>]*)>([^<]*)<\/a>/g)].filter(([, attrs]) => /aria-current="page"/.test(attrs));
+    const current = renderTabs(path).filter((a) => a.current);
     assert.equal(current.length, 1, `${path}: aria-current="page"인 탭이 ${current.length}개다`);
-    assert.equal(current[0][2], owner.label, `${path}: ${owner.label} 탭이 아니라 ${current[0][2]} 탭이 골라졌다`);
-    assert.match(current[0][1], /class="tab\b/, `${path}: 고른 탭에 tab 클래스가 없어 ${SELECTED} 선택자가 닿지 않는다`);
+    assert.equal(current[0].label, owner.label, `${path}: ${owner.label} 탭이 아니라 ${current[0].label} 탭이 골라졌다`);
+    assert.match(current[0].attrs, /class="tab\b/, `${path}: 고른 탭에 tab 클래스가 없어 ${SELECTED} 선택자가 닿지 않는다`);
     checked.push(path);
   }
   assert.ok(checked.length >= 8, `확인한 경로가 너무 적다: ${checked.join(', ')}`);
+});
+
+test("통계 화면(/settings/stats)에서는 '설정' 탭만 고른 상태다 (B6594)", () => {
+  // 통계는 설정에서 들어가는 화면이다. 경로를 설정 아래에 두어 NavLink 기본 동작(하위 경로 포함)으로 '설정' 탭이 켜진다.
+  assert.match(routerSource, /path:\s*'\/settings\/stats',\s*element:\s*<StatsPage\s*\/>/, 'router.tsx에서 /settings/stats가 통계 화면(StatsPage)을 띄우지 않는다');
+  assert.doesNotMatch(routerSource, /path:\s*'\/stats',\s*element:\s*<StatsPage\b/, '통계 화면이 아직 /stats에 있다: 어느 탭도 고른 상태가 되지 않는다');
+  const settings = tabs.find((t) => t.to === '/settings');
+  assert.ok(settings, "AppLayout의 TABS에 '/settings' 탭이 없다");
+  const rendered = renderTabs('/settings/stats');
+  assert.equal(rendered.length, tabs.length, `/settings/stats: 탭이 ${rendered.length}개만 그려졌다`);
+  for (const tab of rendered) {
+    if (tab.label === settings.label) assert.ok(tab.current, `/settings/stats: ${settings.label} 탭에 aria-current="page"가 없다`);
+    else assert.ok(!tab.current, `/settings/stats: ${tab.label} 탭도 aria-current="page"다`);
+  }
+});
+
+test('옛 주소 /stats는 /settings/stats로 넘기고 뒤로 가기 기록에 남기지 않는다', () => {
+  const old = redirects.find((r) => r.path === '/stats');
+  assert.ok(old, 'router.tsx에 /stats를 <Navigate>로 넘기는 경로가 없다: 옛 주소(책갈피 등)가 첫 화면으로 떨어진다');
+  assert.equal(old.to, '/settings/stats', `/stats가 /settings/stats가 아니라 ${old.to}로 넘어간다`);
+  assert.ok(old.replace, '/stats 넘김에 replace가 없다: 뒤로 가기를 누르면 /stats로 돌아가 다시 넘어온다');
 });
