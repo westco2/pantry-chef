@@ -235,6 +235,52 @@ function HistorySection() {
   );
 }
 
+const DISMISS_KEY = "expiry-alert-dismissed";
+
+/** 로컬 날짜 (YYYY-MM-DD). toISOString은 UTC라 한국 새벽에 어제 날짜가 된다. */
+function localDate(): string {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+function dismissedToday(): boolean {
+  try {
+    return localStorage.getItem(DISMISS_KEY) === localDate();
+  } catch {
+    return false; // 저장소를 못 쓰면 닫은 기억만 없는 것
+  }
+}
+
+/** 유통기한 한 줄 요약. 목록 칩과 같은 기준 · 색(지남 = bad, 0~3일 = warn)으로 센다.
+ * 재료 이름은 바로 아래 목록이 기한 순으로 보여 주니 수만 적는다.
+ * 닫으면 그날(로컬 날짜)은 다시 뜨지 않는다. 냉장고 탭 배지는 닫아도 남는다(AppLayout). */
+function ExpirySummary({
+  expired,
+  soon,
+  onClose,
+}: {
+  expired: number;
+  soon: number;
+  onClose: () => void;
+}) {
+  return (
+    <div className="expiry-summary" role="status" aria-label="유통기한 알림">
+      <p className="expiry-counts">
+        {expired > 0 && <span className="chip bad">기한 지남 {expired}개</span>}
+        {soon > 0 && <span className="chip warn">3일 안에 끝남 {soon}개</span>}
+      </p>
+      <button
+        type="button"
+        className="ghost expiry-close"
+        aria-label="유통기한 알림 닫기"
+        onClick={onClose}
+      >
+        알림 닫기
+      </button>
+    </div>
+  );
+}
+
 /** 재료별 합계. 서버가 유통기한이 가까운 순으로 준다. 펼치면 구매 묶음별로 사용 · 버리기. */
 export function PantryPage() {
   const pantry = useQuery({
@@ -245,10 +291,28 @@ export function PantryPage() {
   const [acting, setActing] = useState<{ lotId: number; mode: Mode } | null>(
     null,
   );
+  const [dismissed, setDismissed] = useState(dismissedToday);
+  const tones = pantry.data?.map((i) => daysLeftTone(i.daysLeft)) ?? [];
+  const expired = tones.filter((t) => t === "bad").length;
+  const soon = tones.filter((t) => t === "warn").length;
 
   return (
     <>
       <h1>냉장고</h1>
+      {expired + soon > 0 && !dismissed && (
+        <ExpirySummary
+          expired={expired}
+          soon={soon}
+          onClose={() => {
+            try {
+              localStorage.setItem(DISMISS_KEY, localDate());
+            } catch {
+              /* 저장하지 못해도 이번 화면에서는 닫는다 */
+            }
+            setDismissed(true);
+          }}
+        />
+      )}
       {pantry.isPending && <p className="muted">불러오는 중…</p>}
       {pantry.error && <p className="error">{errorMessage(pantry.error)}</p>}
       {pantry.data?.length === 0 && (
