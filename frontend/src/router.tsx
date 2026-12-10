@@ -33,7 +33,10 @@ export const router = createBrowserRouter([
           { path: '/receipts', element: <ReceiptsPage /> },
           { path: '/receipts/:id', element: <ReceiptPage /> },
           { path: '/settings', element: <SettingsPage /> },
-          { path: '/stats', element: <StatsPage /> },
+          // 통계는 설정에서 들어가는 화면이라 설정 아래에 둔다: 하단 '설정' 탭이 NavLink 기본 동작으로 고른 상태가 된다 (B6594).
+          // 옛 주소 /stats는 replace로 넘겨 뒤로 가기 기록에 남기지 않는다.
+          { path: '/settings/stats', element: <StatsPage /> },
+          { path: '/stats', element: <Navigate to="/settings/stats" replace /> },
         ],
       },
     ],
