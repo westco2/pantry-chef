@@ -27,20 +27,24 @@ export function ShoppingPage() {
     <>
       <h1>장보기</h1>
       <AddItem onAdded={refresh} />
-      {list.isPending && <p className="muted">불러오는 중…</p>}
-      {list.error && <p className="error">{errorMessage(list.error)}</p>}
-      {(toggle.error || remove.error) && <p className="error small">{errorMessage(toggle.error ?? remove.error)}</p>}
-      {list.data && items.length === 0 && (
-        <p className="muted">
-          목록이 비어 있어요. <Link to="/recipes">요리</Link>에서 레시피를 찾으면 부족한 재료를 담을 수 있어요.
-        </p>
-      )}
-
-      <ul className="list">
-        {toBuy.map((i) => (
-          <Row key={i.id} item={i} onToggle={() => toggle.mutate(i)} onDelete={() => remove.mutate(i.id)} />
-        ))}
-      </ul>
+      {/* 안내 · 오류 글과 살 것 목록은 .stack 간격(12px)으로 떨어진다. 빈 목록은 그리지 않아 빈 자리가 남지 않는다 (B6871) */}
+      <div className="stack">
+        {list.isPending && <p className="muted">불러오는 중…</p>}
+        {list.error && <p className="error">{errorMessage(list.error)}</p>}
+        {(toggle.error || remove.error) && <p className="error small">{errorMessage(toggle.error ?? remove.error)}</p>}
+        {list.data && items.length === 0 && (
+          <p className="muted">
+            목록이 비어 있어요. <Link to="/recipes">요리</Link>에서 레시피를 찾으면 부족한 재료를 담을 수 있어요.
+          </p>
+        )}
+        {toBuy.length > 0 && (
+          <ul className="list">
+            {toBuy.map((i) => (
+              <Row key={i.id} item={i} onToggle={() => toggle.mutate(i)} onDelete={() => remove.mutate(i.id)} />
+            ))}
+          </ul>
+        )}
+      </div>
 
       {bought.length > 0 && (
         <>
@@ -96,16 +100,18 @@ function AddItem({ onAdded }: { onAdded: () => void }) {
   })
   return (
     <form
-      className="row add-row"
+      className="stack add-row"
       onSubmit={(e) => {
         e.preventDefault()
         if (name.trim()) add.mutate()
       }}
     >
-      <input value={name} onChange={(e) => setName(e.target.value)} placeholder="살 것 추가 (예: 우유)" maxLength={80} aria-label="살 것" />
-      <button type="submit" className="primary" disabled={!name.trim() || add.isPending}>
-        추가
-      </button>
+      <div className="row tight">
+        <input value={name} onChange={(e) => setName(e.target.value)} placeholder="살 것 추가 (예: 우유)" maxLength={80} aria-label="살 것" />
+        <button type="submit" className="primary" disabled={!name.trim() || add.isPending}>
+          추가
+        </button>
+      </div>
       {add.error && <p className="error small">{errorMessage(add.error)}</p>}
     </form>
   )
