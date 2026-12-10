@@ -1,6 +1,7 @@
-// 작은 단추 · 링크는 보이는 크기를 그대로 두고, 누르는 자리만 44×44px 이상으로 넓힌다 (B6238).
+// 작은 단추 · 링크는 보이는 크기를 그대로 두고, 누르는 자리만 44×44px 이상으로 넓힌다 (B6238, B6694).
 // 투명한 ::after를 가운데 기준으로 넓히는 방식: inset: min(0px, calc(50% - 22px))는 44px보다 작은 방향으로만 (44 - 크기) / 2씩 나간다.
-// 나란히 놓인 것(묶음 줄의 사용 · 버리기, 버리는 이유 칩, 알레르기 칩의 ×)은 넓힌 자리가 겹치지 않게 줄 사이 간격을 함께 검사한다.
+// 나란히 놓인 것(묶음 줄의 사용 · 버리기, 버리는 이유 칩, 알레르기 칩의 ×, 전부 / 일부만, 영수증 펼치기 줄)과
+// 글자 단추 옆의 목록 · 입력 칸은 넓힌 자리가 겹치지 않게 간격을 함께 검사한다.
 // src/index.css와 화면 소스를 정적으로 읽는다. 새 의존성 없이 Node 내장 시험 도구만 쓴다: `npm test`
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -11,6 +12,8 @@ const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8');
 const rules = parseRules(read('../src/index.css'));
 const pantryPage = read('../src/pages/PantryPage.tsx');
 const settingsPage = read('../src/pages/SettingsPage.tsx');
+const receiptPage = read('../src/pages/ReceiptPage.tsx');
+const picker = read('../src/components/IngredientPicker.tsx');
 
 const MIN = 44;
 const norm = (s) => s.replace(/\s+/g, ' ').trim();
@@ -24,6 +27,14 @@ const px = (value, what) => {
 };
 /** 보이는 크기가 h px인 것이 44px로 넓어질 때 위 · 아래로 각각 나가는 길이 */
 const reach = (h) => Math.max(0, (MIN - h) / 2);
+/** min-height 없이 글줄로 높이가 정해지는 것: 글줄 높이(:root의 글자 크기 × line-height) + 위아래 여백 */
+const textHeight = (selector) => {
+  const root = declsOf(':root');
+  const line = px(lastValue(root, 'font-size'), ':root font-size') * Number(lastValue(root, 'line-height'));
+  assert.ok(Number.isFinite(line), ':root line-height를 배수로 읽지 못했다');
+  const padding = (lastValue(declsOf(selector), 'padding') ?? '').split(/\s+/);
+  return line + 2 * px(padding[0], `${selector} padding`);
+};
 
 // 누름 영역을 넓힌 것과, 그것이 쓰이는 화면 소스 (클래스 이름이 바뀌면 선택자가 닿지 않는다)
 const TARGETS = [
@@ -32,6 +43,10 @@ const TARGETS = [
   { selector: '.lot-action', what: '묶음 사용 · 버리기, 기록 취소', files: ['PantryPage'], mark: /className="ghost lot-action( use)?"/ },
   { selector: '.chip-button', what: '버리는 이유 칩', files: ['PantryPage'], mark: /"chip-button"/ },
   { selector: '.pref-chip button', what: '알레르기 · 기피 칩의 ×', files: ['SettingsPage'], mark: /className=\{'chip pref-chip '/ },
+  // B6694
+  { selector: '.segmented button', what: "버리기 · 사용의 '전부 / 일부만' 고르기", files: ['PantryPage', 'LoginPage'], mark: /className="segmented"/ },
+  { selector: '.link', what: "글자 단추('새 재료로 등록', '다른 계정으로 로그인')", files: ['../components/IngredientPicker', 'HouseholdPage'], mark: /className="link"/ },
+  { selector: 'details.excluded summary', what: "영수증 '냉장고에 넣지 않을 줄' 등 펼치기 줄", files: ['ReceiptPage', 'RecipePage', '../components/ComparePanel'], mark: /<details className="excluded">\s*<summary>/ },
 ];
 
 for (const { selector, what, files, mark } of TARGETS) {
@@ -80,4 +95,31 @@ test('알레르기 · 기피 칩: 줄이 바뀌어도 위아래 ×의 누름 영
   const chip = button + 2 * px(padding[0], '.chip padding'); // 칩 높이 = × 높이 + 위아래 여백
   const gap = px(lastValue(declsOf('.pref-group > .row'), 'row-gap'), '.pref-group > .row row-gap');
   assert.ok(gap >= 2 * reach(chip), `칩 줄 간격 ${gap}px < ${2 * reach(chip)}px: 위아래 줄의 ×가 겹친다`);
+});
+
+test("'전부 / 일부만': 넓힌 자리가 회색 틀 안에서만 위아래로 나가고, 옆 단추와 겹치지 않는다", () => {
+  assert.match(pantryPage, /className="segmented" role="tablist">\s*<button[\s\S]*?<button[\s\S]*?<\/div>/, '고르기 구조가 바뀌었다');
+  const button = px(lastValue(declsOf('.segmented button'), 'min-height'), '.segmented button min-height');
+  const track = px((lastValue(declsOf('.segmented'), 'padding') ?? '').split(/\s+/)[0], '.segmented padding');
+  assert.ok(track >= reach(button), `.segmented 여백 ${track}px < ${reach(button)}px: 넓힌 자리가 틀 밖의 칸 · 칩을 덮는다`);
+  // 두 단추가 틀 폭을 나눠 가져 320px 화면에서도 110px(44px보다 넓다)라 좌우로는 나가지 않는다
+  assert.equal(lastValue(declsOf('.segmented button'), 'flex'), '1', '.segmented 단추가 폭을 나눠 갖지 않으면 좌우로 넓어져 옆 단추와 겹칠 수 있다');
+});
+
+test("글자 단추 '새 재료로 등록': 위 검색 결과 · 아래 입력 칸과 누름 영역이 겹치지 않는다", () => {
+  assert.match(picker, /<div className="picker">[\s\S]*className="link"/, "'새 재료로 등록'이 .picker 안에 있지 않다");
+  assert.match(receiptPage, /className=\{'line[\s\S]*<IngredientPicker[\s\S]*className="line-fields"/, '영수증 줄의 재료 고르기 · 입력 칸 구조가 바뀌었다');
+  const r = reach(textHeight('.link'));
+  const pickerGap = px(lastValue(declsOf('.picker'), 'gap'), '.picker gap');
+  const lineGap = px(lastValue(declsOf('.line'), 'gap'), '.line gap');
+  assert.ok(pickerGap >= r, `.picker 간격 ${pickerGap}px < ${r}px: 검색 결과의 마지막 재료를 누르려다 새 재료로 등록한다`);
+  assert.ok(lineGap >= r, `.line 간격 ${lineGap}px < ${r}px: 아래 수량 칸과 겹친다`);
+});
+
+test('영수증 펼치기 줄: 두 줄이 이어져도 위아래 누름 영역이 겹치지 않는다', () => {
+  assert.match(receiptPage, /<details className="excluded">[\s\S]*<\/details>[\s\S]*<details className="excluded">/, '펼치기 줄 두 개의 구조가 바뀌었다');
+  const r = reach(textHeight('details.excluded summary'));
+  const margin = px((lastValue(declsOf('details.excluded'), 'margin') ?? '').split(/\s+/)[0], 'details.excluded margin');
+  // 위아래 margin은 겹쳐 한 번만 들어간다
+  assert.ok(margin >= 2 * r, `펼치기 줄 사이 ${margin}px < ${2 * r}px: 위아래 줄이 겹친다`);
 });

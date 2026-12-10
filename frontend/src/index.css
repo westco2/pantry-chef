@@ -113,12 +113,16 @@ button:disabled { opacity: 0.5; cursor: default; }
 .ghost { background: transparent; border-color: transparent; color: var(--accent); padding: 8px 10px; }
 .link { background: none; border: none; color: var(--accent); padding: 4px 0; min-height: 0; font-weight: 500; }
 .wide { width: 100%; }
-/* 누름 영역 (B6238): 작은 단추 · 링크는 보이는 크기를 그대로 두고, 투명한 ::after로 누르는 자리만 가운데 기준 44×44px 이상으로 넓힌다.
+/* 누름 영역 (B6238, B6694): 작은 단추 · 링크는 보이는 크기를 그대로 두고, 투명한 ::after로 누르는 자리만 가운데 기준 44×44px 이상으로 넓힌다.
    inset의 %는 위아래가 높이, 좌우가 너비 기준이라, 44px보다 작은 방향으로만 (44 - 크기) / 2씩 나간다.
    나란히 놓인 것은 넓힌 자리가 서로 닿기만 하고 겹치지 않게 간격을 맞춘다: 묶음 줄 · 이유 칩 8px, 알레르기 칩 줄 10px.
+   B6694: '전부 / 일부만' 고르기(41px)는 회색 틀의 여백 3px 안에서 위아래로만 나간다(단추 폭이 44px보다 넓어 좌우로는 안 나감).
+   글자 단추 .link(32px)는 위아래 6px, 영수증의 펼치기 줄(40px)은 2px씩 나가고, 이웃과는 8px · 12px 떨어져 있다.
    (검사: tests/hit-area.test.mjs) */
-.back, .lot-action, .expiry-close, .chip-button, .pref-chip button { position: relative; }
-.back::after, .lot-action::after, .expiry-close::after, .chip-button::after, .pref-chip button::after {
+.back, .lot-action, .expiry-close, .chip-button, .pref-chip button,
+.segmented button, .link, details.excluded summary { position: relative; }
+.back::after, .lot-action::after, .expiry-close::after, .chip-button::after, .pref-chip button::after,
+.segmented button::after, .link::after, details.excluded summary::after {
   content: ''; position: absolute; inset: min(0px, calc(50% - 22px));
 }
 
