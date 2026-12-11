@@ -1,0 +1,27 @@
+summary: React 화면이 /api로 Spring Boot에 붙고, AI 작업은 DB 테이블 큐(ai_job)에 넣어 같은 앱 안의 워커가 Ollama를 부른다.
+parts:
+  - {name: 프런트엔드, role: 휴대폰 · PC 브라우저 화면 (하단 탭 냉장고 · 요리 · 장보기 · 영수증 · 설정), tech: React 19 · TypeScript · Vite · TanStack Query, path: frontend/src/}
+  - {name: 가짜 API, role: dev:mock일 때 /api를 메모리 데모 데이터로 응답 (AI 작업은 1.5초 뒤 끝남), tech: Vite 플러그인, path: frontend/mock/}
+  - {name: 백엔드 API, role: REST API · 세션 인증 · 가구 단위 권한, tech: Spring Boot 4.1 · Spring Security · Spring Data JPA, path: backend/}
+  - {name: AI 작업 워커, role: ai_job 큐에서 작업을 가져가 모델 호출 (영수증 읽기 · 레시피 만들기 · 추천 · 모델 비교), tech: 같은 앱 안 스레드 (기본 2개) · FOR UPDATE SKIP LOCKED, path: backend/src/main/java/dev/seomyeongin/pantry/job/}
+  - {name: 영수증 사진 저장소, role: 올린 영수증 사진 파일 (git 제외), tech: 로컬 파일 (UPLOAD_DIR · 기본 uploads/), path: uploads/}
+  - {name: PostgreSQL, role: 모든 데이터와 AI 작업 큐 테이블, tech: PostgreSQL 16 (docker-compose) · Flyway, path: backend/src/main/resources/db/migration/}
+  - {name: Ollama, role: 맥미니의 외부 LLM 서비스 (같은 맥미니의 다른 앱과 모델 공유), tech: HTTP API (기본 localhost:11434)}
+links:
+  - {from: 프런트엔드, to: 백엔드 API, via: /api 프록시 (Vite → localhost:8091 · 세션 · CSRF 쿠키)}
+  - {from: 프런트엔드, to: 가짜 API, via: npm run dev:mock일 때 /api 프록시 대신}
+  - {from: 백엔드 API, to: PostgreSQL, via: JDBC (JPA · JdbcClient) · 시작 시 Flyway 마이그레이션}
+  - {from: 백엔드 API, to: AI 작업 워커, via: "ai_job에 QUEUED 등록 (요청과 같은 트랜잭션) · 화면은 /api/jobs/{id}를 2초마다 조회"}
+  - {from: AI 작업 워커, to: PostgreSQL, via: priority · created_at 순으로 가져가기 (FOR UPDATE SKIP LOCKED) · 짧은 트랜잭션으로 결과 저장}
+  - {from: AI 작업 워커, to: Ollama, via: HTTP /api/chat (format에 JSON 스키마 · think false · temperature 0)}
+  - {from: AI 작업 워커, to: 영수증 사진 저장소, via: 영수증 읽기 때 사진 파일 읽기}
+  - {from: 백엔드 API, to: 영수증 사진 저장소, via: 업로드 사진 저장}
+  - {from: 백엔드 API, to: Ollama, via: 시작 시 /api/tags · /api/show로 모델 목록 동기화 · /api/generate로 기본 모델 미리 올림}
+notes: |
+  - **AI 결과는 사용자가 확정해야 냉장고에 들어간다**: 영수증 인식 결과는 `receipt_line`의 `ai_*` 제안값으로만 저장되고, 사용자가 줄을 고친 뒤 확정(`POST /api/receipts/{id}/confirm`)해야 `pantry_lot`이 생긴다.
+  - **모델 호출은 트랜잭션 밖**: 큐에서 고르기와 RUNNING으로 바꾸기는 UPDATE 한 문장, 모델 호출은 그 뒤 DB 연결 없이 한다.
+  - **우선순위**: `priority`가 작을수록 먼저 (영수증 읽기 · 레시피 0, 추천 1, 모델 비교 9).
+  - **모델 하나씩**: 기본 모델 작업끼리는 동시에 돌고, 다른 모델 작업은 아무것도 돌지 않을 때 혼자 돈다 (가져가는 순간만 advisory lock).
+  - **가구 단위 데이터**: 조회는 `household_id`로 묶어 다른 가구 것은 404, 가구가 없으면 403 `HOUSEHOLD_REQUIRED`.
+  - **동시 수정**: `pantry_lot` · `receipt` · `shopping_item`은 `version`(낙관적 락)으로 늦은 쪽을 409 `CONCURRENT_UPDATE`.
+  - **스키마는 Flyway만 바꾼다** (`ddl-auto: validate`).
