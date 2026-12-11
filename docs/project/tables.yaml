@@ -1,0 +1,209 @@
+tables:
+  - name: app_user
+    desc: 사용자 계정
+    columns:
+      - {name: id, type: bigint, required: true, key: pk}
+      - {name: email, type: varchar(255), required: true, key: uk}
+      - {name: password_hash, type: varchar(255), required: true, desc: 비밀번호 해시}
+      - {name: display_name, type: varchar(50), required: true, desc: 화면에 보이는 이름}
+      - {name: created_at, type: timestamptz, required: true}
+  - name: household
+    desc: 가구 (냉장고를 함께 쓰는 단위)
+    columns:
+      - {name: id, type: bigint, required: true, key: pk}
+      - {name: name, type: varchar(50), required: true}
+      - {name: invite_code, type: varchar(16), required: true, key: uk, desc: 초대 코드}
+      - {name: created_at, type: timestamptz, required: true}
+  - name: household_member
+    desc: 가구 구성원 (PK household_id · user_id)
+    columns:
+      - {name: household_id, type: bigint, required: true, key: pk, ref: household.id}
+      - {name: user_id, type: bigint, required: true, key: pk, ref: app_user.id, desc: UNIQUE · 한 사람은 가구 하나에만}
+      - {name: role, type: varchar(10), required: true, desc: OWNER · MEMBER}
+      - {name: joined_at, type: timestamptz, required: true}
+  - name: ingredient
+    desc: 재료 사전 (가구와 상관없이 공유 · V2에 기본 재료)
+    columns:
+      - {name: id, type: bigint, required: true, key: pk}
+      - {name: canonical_name, type: varchar(50), required: true, key: uk, desc: 대표 이름}
+      - {name: category, type: varchar(20), required: true, desc: 분류 (예 채소)}
+      - {name: unit_type, type: varchar(10), required: true, desc: WEIGHT · VOLUME · COUNT (기본 단위 g · ml · 개)}
+      - {name: default_shelf_life_days, type: int, required: false, desc: 기본 유통기한 일수 (0보다 큼)}
+      - {name: created_at, type: timestamptz, required: true}
+  - name: ingredient_alias
+    desc: 재료 별칭 (영수증 · AI 이름을 사전 재료에 연결)
+    columns:
+      - {name: id, type: bigint, required: true, key: pk}
+      - {name: ingredient_id, type: bigint, required: true, key: fk, ref: ingredient.id}
+      - {name: alias_normalized, type: varchar(80), required: true, key: uk, desc: 소문자 · 공백 제거한 별칭}
+      - {name: source, type: varchar(10), required: true, desc: SEED · AI · USER}
+      - {name: created_at, type: timestamptz, required: true}
+  - name: pantry_lot
+    desc: 냉장고 구매 묶음 (같은 재료도 산 날마다 따로 · 양은 기본 단위)
+    columns:
+      - {name: id, type: bigint, required: true, key: pk}
+      - {name: household_id, type: bigint, required: true, key: fk, ref: household.id}
+      - {name: ingredient_id, type: bigint, required: true, key: fk, ref: ingredient.id}
+      - {name: created_by_user_id, type: bigint, required: true, key: fk, ref: app_user.id}
+      - {name: qty_initial, type: "numeric(12,3)", required: true, desc: 처음 양 (0보다 큼)}
+      - {name: qty_remaining, type: "numeric(12,3)", required: true, desc: 남은 양 (0 이상)}
+      - {name: purchased_at, type: date, required: true}
+      - {name: expires_at, type: date, required: false, desc: 유통기한}
+      - {name: source, type: varchar(10), required: true, desc: RECEIPT · MANUAL}
+      - {name: status, type: varchar(10), required: true, desc: ACTIVE · USED_UP · DISCARDED}
+      - {name: closed_at, type: timestamptz, required: false, desc: 다 쓰거나 버려 닫힌 때}
+      - {name: version, type: bigint, required: true, desc: 낙관적 락}
+      - {name: created_at, type: timestamptz, required: true}
+      - {name: receipt_line_id, type: bigint, required: false, key: fk, ref: receipt_line.id, desc: 영수증에서 넣은 줄 (V3)}
+  - name: pantry_event
+    desc: 묶음의 양 변화 기록 (통계 · 되돌리기)
+    columns:
+      - {name: id, type: bigint, required: true, key: pk}
+      - {name: lot_id, type: bigint, required: true, key: fk, ref: pantry_lot.id}
+      - {name: user_id, type: bigint, required: true, key: fk, ref: app_user.id}
+      - {name: type, type: varchar(10), required: true, desc: ADD · CONSUME · DISCARD · ADJUST}
+      - {name: qty_delta, type: "numeric(12,3)", required: true, desc: 양 변화}
+      - {name: reason, type: varchar(200), required: false, desc: 버린 이유 등}
+      - {name: created_at, type: timestamptz, required: true}
+      - {name: cook_log_id, type: bigint, required: false, key: fk, ref: cook_log.id, desc: 요리에서 쓴 양이면 그 요리 (V5)}
+      - {name: canceled_at, type: timestamptz, required: false, desc: 취소한 때 (V7)}
+      - {name: canceled_by_user_id, type: bigint, required: false, key: fk, ref: app_user.id, desc: V7}
+  - name: ai_model
+    desc: Ollama 모델 목록 (서버 시작 때 동기화)
+    columns:
+      - {name: id, type: bigint, required: true, key: pk}
+      - {name: name, type: varchar(100), required: true, key: uk, desc: Ollama 모델 이름 (예 gemma4:26b)}
+      - {name: display_name, type: varchar(100), required: true}
+      - {name: supports_vision, type: boolean, required: true, desc: 이미지 입력 가능}
+      - {name: enabled, type: boolean, required: true, desc: Ollama에서 사라지면 false}
+      - {name: created_at, type: timestamptz, required: true}
+  - name: household_ai_setting
+    desc: 가구의 작업별 모델 (PK household_id · task)
+    columns:
+      - {name: household_id, type: bigint, required: true, key: pk, ref: household.id}
+      - {name: task, type: varchar(20), required: true, key: pk, desc: RECEIPT_PARSE · RECIPE_GEN}
+      - {name: model_id, type: bigint, required: true, key: fk, ref: ai_model.id}
+  - name: ai_job
+    desc: AI 작업 큐 (FOR UPDATE SKIP LOCKED로 가져감)
+    columns:
+      - {name: id, type: bigint, required: true, key: pk}
+      - {name: household_id, type: bigint, required: true, key: fk, ref: household.id}
+      - {name: user_id, type: bigint, required: true, key: fk, ref: app_user.id}
+      - {name: type, type: varchar(20), required: true, desc: RECEIPT_PARSE · RECIPE_LOOKUP · RECOMMEND · RECEIPT_COMPARE}
+      - {name: status, type: varchar(10), required: true, desc: QUEUED · RUNNING · DONE · FAILED}
+      - {name: model_id, type: bigint, required: true, key: fk, ref: ai_model.id}
+      - {name: prompt_version, type: varchar(30), required: true}
+      - {name: payload, type: jsonb, required: true, desc: 작업 입력}
+      - {name: result, type: jsonb, required: false, desc: 작업 결과}
+      - {name: error, type: varchar(500), required: false}
+      - {name: attempts, type: int, required: true, desc: 시도 횟수 (기본 0)}
+      - {name: latency_ms, type: bigint, required: false, desc: 모델 로딩을 뺀 처리 시간}
+      - {name: output_valid, type: boolean, required: false, desc: 출력이 JSON 스키마를 지켰는지}
+      - {name: created_at, type: timestamptz, required: true}
+      - {name: started_at, type: timestamptz, required: false}
+      - {name: finished_at, type: timestamptz, required: false}
+      - {name: priority, type: smallint, required: true, desc: 작을수록 먼저 (기본 0 · V6)}
+  - name: receipt
+    desc: 올린 영수증
+    columns:
+      - {name: id, type: bigint, required: true, key: pk}
+      - {name: household_id, type: bigint, required: true, key: fk, ref: household.id}
+      - {name: created_by_user_id, type: bigint, required: true, key: fk, ref: app_user.id}
+      - {name: image_path, type: varchar(300), required: true, desc: 사진 파일 경로}
+      - {name: store_name, type: varchar(100), required: false}
+      - {name: purchased_at, type: date, required: false}
+      - {name: total_amount, type: int, required: false}
+      - {name: status, type: varchar(10), required: true, desc: UPLOADED · PARSING · PARSED · CONFIRMED · FAILED}
+      - {name: parser, type: varchar(10), required: false, desc: VISION}
+      - {name: model_id, type: bigint, required: false, key: fk, ref: ai_model.id}
+      - {name: last_job_id, type: bigint, required: false, key: fk, ref: ai_job.id}
+      - {name: parse_ms, type: bigint, required: false}
+      - {name: version, type: bigint, required: true, desc: 낙관적 락}
+      - {name: created_at, type: timestamptz, required: true}
+      - {name: confirmed_at, type: timestamptz, required: false}
+  - name: receipt_line
+    desc: 영수증 품목 (원문 · AI 제안 · 사용자 최종값을 함께 저장)
+    columns:
+      - {name: id, type: bigint, required: true, key: pk}
+      - {name: receipt_id, type: bigint, required: true, key: fk, ref: receipt.id, desc: ON DELETE CASCADE}
+      - {name: line_no, type: int, required: true, key: uk, desc: receipt_id와 함께 유일}
+      - {name: raw_name, type: varchar(200), required: false, desc: 원문 (직접 추가한 줄은 비어 있음)}
+      - {name: raw_qty, type: "numeric(12,3)", required: false}
+      - {name: raw_price, type: int, required: false}
+      - {name: ai_is_ingredient, type: boolean, required: false, desc: AI 제안 · 재료인지}
+      - {name: ai_name, type: varchar(80), required: false, desc: AI가 정리한 재료 이름}
+      - {name: ai_ingredient_id, type: bigint, required: false, key: fk, ref: ingredient.id}
+      - {name: ai_qty, type: "numeric(12,3)", required: false}
+      - {name: ai_unit, type: varchar(10), required: false}
+      - {name: ai_expires_at, type: date, required: false}
+      - {name: ingredient_id, type: bigint, required: false, key: fk, ref: ingredient.id, desc: 사용자 최종값}
+      - {name: qty, type: "numeric(12,3)", required: false, desc: 최종 수량 (0보다 큼)}
+      - {name: unit, type: varchar(10), required: false}
+      - {name: expires_at, type: date, required: false}
+      - {name: excluded, type: boolean, required: true, desc: 냉장고에 넣지 않는 줄}
+      - {name: user_added, type: boolean, required: true, desc: 사용자가 직접 추가한 줄}
+      - {name: edited, type: boolean, required: false, desc: 확정 때 계산 (AI 제안 ≠ 최종값)}
+  - name: recipe
+    desc: 레시피 (가구와 상관없이 공유)
+    columns:
+      - {name: id, type: bigint, required: true, key: pk}
+      - {name: name, type: varchar(100), required: true}
+      - {name: name_normalized, type: varchar(100), required: true, desc: 공백 · 대소문자 무시한 이름}
+      - {name: servings, type: int, required: true, desc: 0보다 큼}
+      - {name: cook_time_min, type: int, required: false}
+      - {name: difficulty, type: varchar(10), required: false, desc: 쉬움 · 보통 · 어려움}
+      - {name: steps, type: jsonb, required: true, desc: 만드는 순서 배열}
+      - {name: source, type: varchar(10), required: true, desc: AI · USER}
+      - {name: model_id, type: bigint, required: false, key: fk, ref: ai_model.id}
+      - {name: created_at, type: timestamptz, required: true}
+  - name: recipe_ingredient
+    desc: 레시피 재료 줄
+    columns:
+      - {name: id, type: bigint, required: true, key: pk}
+      - {name: recipe_id, type: bigint, required: true, key: fk, ref: recipe.id, desc: ON DELETE CASCADE}
+      - {name: position, type: int, required: true, key: uk, desc: recipe_id와 함께 유일}
+      - {name: name, type: varchar(80), required: true, desc: AI가 쓴 재료 이름}
+      - {name: ingredient_id, type: bigint, required: false, key: fk, ref: ingredient.id, desc: 사전에 없으면 NULL (확인 필요)}
+      - {name: qty, type: "numeric(12,3)", required: false, desc: 약간이면 NULL}
+      - {name: unit, type: varchar(10), required: false}
+      - {name: optional, type: boolean, required: true, desc: 없어도 되는 재료}
+  - name: shopping_item
+    desc: 장보기 목록
+    columns:
+      - {name: id, type: bigint, required: true, key: pk}
+      - {name: household_id, type: bigint, required: true, key: fk, ref: household.id}
+      - {name: created_by_user_id, type: bigint, required: true, key: fk, ref: app_user.id}
+      - {name: name, type: varchar(80), required: true}
+      - {name: ingredient_id, type: bigint, required: false, key: fk, ref: ingredient.id}
+      - {name: qty, type: "numeric(12,3)", required: false, desc: 양을 모르면 NULL}
+      - {name: unit, type: varchar(10), required: false}
+      - {name: source_recipe_id, type: bigint, required: false, key: fk, ref: recipe.id}
+      - {name: checked, type: boolean, required: true}
+      - {name: checked_at, type: timestamptz, required: false}
+      - {name: version, type: bigint, required: true, desc: 낙관적 락}
+      - {name: created_at, type: timestamptz, required: true}
+  - name: cook_log
+    desc: 요리한 기록
+    columns:
+      - {name: id, type: bigint, required: true, key: pk}
+      - {name: household_id, type: bigint, required: true, key: fk, ref: household.id}
+      - {name: user_id, type: bigint, required: true, key: fk, ref: app_user.id}
+      - {name: recipe_id, type: bigint, required: true, key: fk, ref: recipe.id}
+      - {name: servings, type: int, required: true}
+      - {name: cooked_at, type: timestamptz, required: true}
+      - {name: canceled_at, type: timestamptz, required: false, desc: 취소한 때 (V7)}
+      - {name: canceled_by_user_id, type: bigint, required: false, key: fk, ref: app_user.id, desc: V7}
+  - name: recipe_feedback
+    desc: 사람별 레시피 좋아요 · 싫어요 (PK user_id · recipe_id)
+    columns:
+      - {name: user_id, type: bigint, required: true, key: pk, ref: app_user.id}
+      - {name: recipe_id, type: bigint, required: true, key: pk, ref: recipe.id}
+      - {name: rating, type: varchar(10), required: true, desc: LIKE · DISLIKE}
+      - {name: created_at, type: timestamptz, required: true}
+  - name: user_ingredient_preference
+    desc: 사람별 알레르기 · 기피 재료 (PK user_id · ingredient_id)
+    columns:
+      - {name: user_id, type: bigint, required: true, key: pk, ref: app_user.id}
+      - {name: ingredient_id, type: bigint, required: true, key: pk, ref: ingredient.id}
+      - {name: kind, type: varchar(10), required: true, desc: ALLERGY · AVOID}
+      - {name: created_at, type: timestamptz, required: true}

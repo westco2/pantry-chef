@@ -1,0 +1,28 @@
+summary: 영수증 사진을 AI가 읽어 냉장고 재료로 넣고, 가진 재료로 레시피를 찾고 추천하는 두 사람용 가구 앱
+stack:
+  - {group: 백엔드, name: Java, version: "17", use: 백엔드 언어 (Gradle toolchain)}
+  - {group: 백엔드, name: Spring Boot, version: 4.1.2, use: REST API (webmvc · data-jpa · validation · actuator)}
+  - {group: 백엔드, name: Spring Security, use: 세션 로그인 · CSRF}
+  - {group: DB, name: PostgreSQL, version: 16-alpine, use: 개발용 DB (docker-compose · 127.0.0.1:5433)}
+  - {group: DB, name: Flyway, use: 스키마 마이그레이션 V1~V8 (JPA는 validate만)}
+  - {group: AI, name: Ollama, use: 맥미니의 로컬 LLM 서버 (기본 모델 gemma4:26b · num_ctx 32768)}
+  - {group: 프런트엔드, name: React, version: ^19.3.1, use: 화면}
+  - {group: 프런트엔드, name: React Router, version: ^8.5.2, use: 화면 경로}
+  - {group: 프런트엔드, name: TanStack Query, version: ^5.108.0, use: API 호출 · 캐시 · AI 작업 폴링}
+  - {group: 프런트엔드, name: TypeScript, version: ~7.0.2, use: 타입 검사}
+  - {group: 도구, name: Vite, version: ^8.3.6, use: 개발 서버 · 빌드 · 가짜 API 플러그인}
+  - {group: 도구, name: oxlint, version: ^1.90.0, use: 프런트 린트}
+  - {group: 도구, name: Gradle, version: 9.9.1, use: 백엔드 빌드 (wrapper)}
+  - {group: 도구, name: GitHub Actions, use: CI (백엔드 테스트 · 프런트 린트 · 테스트 · 빌드)}
+  - {group: 테스트, name: JUnit Jupiter, use: 백엔드 테스트}
+  - {group: 테스트, name: Testcontainers, use: 테스트용 PostgreSQL 컨테이너 (Ollama는 가짜 클라이언트)}
+  - {group: 테스트, name: node --test, use: 프런트 CSS · 화면 규칙 테스트 (frontend/tests)}
+run:
+  - {label: 개발용 DB 띄우기 (PostgreSQL 5433), command: docker compose up -d}
+  - {label: 백엔드 테스트 (Docker 필요 · Ollama 불필요), command: cd backend && ./gradlew test}
+  - {label: 백엔드 실행 (API 8091), command: cd backend && ./gradlew bootRun}
+  - {label: 프런트 개발 서버 (5173 · /api는 8091로 프록시), command: cd frontend && npm run dev}
+  - {label: 가짜 API 미리보기 (실제 백엔드에 닿지 않음), command: cd frontend && npm run dev:mock}
+  - {label: 프런트 타입 · 린트, command: cd frontend && npx tsc -b && npx oxlint}
+  - {label: 프런트 테스트, command: cd frontend && npm test}
+  - {label: 프런트 빌드, command: cd frontend && npm run build}
