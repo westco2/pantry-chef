@@ -41,7 +41,7 @@ export function RecipesPage() {
           />
         </label>
         <p className="muted small">레시피와 함께 냉장고에 있는 재료, 사야 할 재료를 알려 드려요.</p>
-        <details>
+        <details className="model-choice">
           <summary className="small muted">레시피를 만들 모델</summary>
           <ModelSelect value={modelId} onChange={setModelId} needsVision={false} defaultLabel={defaultLabel} />
         </details>
