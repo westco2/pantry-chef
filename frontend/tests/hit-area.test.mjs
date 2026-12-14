@@ -1,18 +1,19 @@
-// 작은 단추 · 링크는 보이는 크기를 그대로 두고, 누르는 자리만 44×44px 이상으로 넓힌다 (B6238, B6694).
+// 작은 단추 · 링크는 보이는 크기를 그대로 두고, 누르는 자리만 44×44px 이상으로 넓힌다 (B6238, B6694, B7934).
 // 투명한 ::after를 가운데 기준으로 넓히는 방식: inset: min(0px, calc(50% - 22px))는 44px보다 작은 방향으로만 (44 - 크기) / 2씩 나간다.
 // 나란히 놓인 것(묶음 줄의 사용 · 버리기, 버리는 이유 칩, 알레르기 칩의 ×, 전부 / 일부만, 영수증 펼치기 줄)과
-// 글자 단추 옆의 목록 · 입력 칸은 넓힌 자리가 겹치지 않게 간격을 함께 검사한다.
+// 글자 단추 옆의 목록 · 입력 칸, 요리 탭 모델 펼치기 줄 아래의 모델 고르기 칸은 넓힌 자리가 겹치지 않게 간격을 함께 검사한다.
 // src/index.css와 화면 소스를 정적으로 읽는다. 새 의존성 없이 Node 내장 시험 도구만 쓴다: `npm test`
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { parseRules } from './css-rules.mjs';
+import { parseRules, splitTopLevel } from './css-rules.mjs';
 
 const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8');
 const rules = parseRules(read('../src/index.css'));
 const pantryPage = read('../src/pages/PantryPage.tsx');
 const settingsPage = read('../src/pages/SettingsPage.tsx');
 const receiptPage = read('../src/pages/ReceiptPage.tsx');
+const recipesPage = read('../src/pages/RecipesPage.tsx');
 const picker = read('../src/components/IngredientPicker.tsx');
 
 const MIN = 44;
@@ -35,6 +36,17 @@ const textHeight = (selector) => {
   const padding = (lastValue(declsOf(selector), 'padding') ?? '').split(/\s+/);
   return line + 2 * px(padding[0], `${selector} padding`);
 };
+/** .small 글줄 높이(.small 글자 크기 × :root line-height) + 위아래 여백(없으면 0) */
+const smallTextHeight = (selector) => {
+  const root = declsOf(':root');
+  const rootFont = px(lastValue(root, 'font-size'), ':root font-size');
+  const small = lastValue(declsOf('.small'), 'font-size') ?? '';
+  const font = small.endsWith('rem') ? px(small, '.small font-size') * rootFont : px(small, '.small font-size');
+  const line = font * Number(lastValue(root, 'line-height'));
+  assert.ok(Number.isFinite(line), ':root line-height를 배수로 읽지 못했다');
+  const padding = (lastValue(declsOf(selector), 'padding') ?? '0').split(/\s+/);
+  return line + 2 * px(padding[0], `${selector} padding`);
+};
 
 // 누름 영역을 넓힌 것과, 그것이 쓰이는 화면 소스 (클래스 이름이 바뀌면 선택자가 닿지 않는다)
 const TARGETS = [
@@ -47,6 +59,8 @@ const TARGETS = [
   { selector: '.segmented button', what: "버리기 · 사용의 '전부 / 일부만' 고르기", files: ['PantryPage', 'LoginPage'], mark: /className="segmented"/ },
   { selector: '.link', what: "글자 단추('새 재료로 등록', '다른 계정으로 로그인')", files: ['../components/IngredientPicker', 'HouseholdPage'], mark: /className="link"/ },
   { selector: 'details.excluded summary', what: "영수증 '냉장고에 넣지 않을 줄' 등 펼치기 줄", files: ['ReceiptPage', 'RecipePage', '../components/ComparePanel'], mark: /<details className="excluded">\s*<summary>/ },
+  // B7934
+  { selector: 'details.model-choice summary', what: "요리 탭 '레시피를 만들 모델' 펼치기 줄", files: ['RecipesPage'], mark: /<details className="model-choice">\s*<summary/ },
 ];
 
 for (const { selector, what, files, mark } of TARGETS) {
@@ -122,4 +136,32 @@ test('영수증 펼치기 줄: 두 줄이 이어져도 위아래 누름 영역�
   const margin = px((lastValue(declsOf('details.excluded'), 'margin') ?? '').split(/\s+/)[0], 'details.excluded margin');
   // 위아래 margin은 겹쳐 한 번만 들어간다
   assert.ok(margin >= 2 * r, `펼치기 줄 사이 ${margin}px < ${2 * r}px: 위아래 줄이 겹친다`);
+});
+
+test("요리 탭 '레시피를 만들 모델' 펼치기 줄: 접어도 펼쳐도 이웃의 누름 영역과 겹치지 않는다", () => {
+  // .stack 안에 안내 글(누르는 곳 아님) → 펼치기 줄 → (펼치면) 모델 고르기 칸 → '레시피 찾기'가 차례로 놓인다
+  assert.match(
+    recipesPage,
+    /<form\s+className="card stack"[\s\S]*<p className="muted small">[^<]*<\/p>\s*<details className="model-choice">\s*<summary className="small muted">[^<]*<\/summary>\s*<ModelSelect[^>]*\/>\s*<\/details>[\s\S]*type="submit"/,
+    '요리 탭 모델 펼치기 줄의 구조가 바뀌었다',
+  );
+  const h = smallTextHeight('details.model-choice summary');
+  const gap = px(lastValue(declsOf('.stack'), 'gap'), '.stack gap');
+
+  // 접었을 때: 가운데 기준으로 위아래 reach씩. 위 안내 글 · 아래 '레시피 찾기'(또는 오류 글)와 .stack 간격만큼 떨어져 있다.
+  assert.ok(gap >= reach(h), `.stack 간격 ${gap}px < ${reach(h)}px: 접힌 펼치기 줄이 '레시피 찾기'와 겹친다`);
+
+  // 펼쳤을 때: 모델 고르기 칸이 간격 없이 바로 아래라 아래로는 나가지 않고, 위로만 (44 - 높이) 나간다
+  const open = declsOf('details.model-choice[open] summary::after');
+  const [top, side, bottom, ...rest] = splitTopLevel(lastValue(open, 'inset') ?? '', ' ');
+  assert.deepEqual(rest, [], '펼친 뒤 inset은 위 · 좌우 · 아래 세 값이어야 한다');
+  assert.match(bottom ?? '', /^0(px)?$/, `펼친 뒤 아래로 ${bottom} 나가 모델 고르기 칸을 덮는다`);
+  const m = /^min\(\s*0(?:px)?\s*,\s*calc\(\s*100%\s*-\s*([\d.]+)px\s*\)\s*\)$/.exec(top ?? '');
+  assert.ok(m, `펼친 뒤 위쪽 inset이 '${MIN}px에 모자라는 만큼 위로' 모양이 아니다: ${top}`);
+  const target = Number(m[1]);
+  assert.ok(target >= MIN, `펼친 뒤 누르는 자리가 ${target}px까지만 넓어진다`);
+  assert.match(side ?? '', /^min\(\s*0(?:px)?\s*,\s*calc\(\s*50%\s*-\s*22px\s*\)\s*\)$/, `펼친 뒤 좌우 inset이 접었을 때와 다르다: ${side}`);
+  const up = Math.max(0, target - h);
+  // 위로는 간격 · 안내 글(한 줄 이상) · 간격을 지나야 입력 칸이다. 안내 글은 덮어도 되지만 입력 칸에는 닿지 않아야 한다.
+  assert.ok(up <= 2 * gap + h, `펼친 뒤 위로 ${up}px 나가 '무엇을 만들까요?' 입력 칸까지 덮는다`);
 });
